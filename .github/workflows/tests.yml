@@ -1,0 +1,32 @@
+name: Tests
+
+# Runs the offline pytest suite on every pull request and on pushes to main,
+# so a broken change is caught before it is merged. No network, no API keys.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "snapshots/**"        # the daily data commit cannot break the code
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Run tests
+        run: pytest -q
