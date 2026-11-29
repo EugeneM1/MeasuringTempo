@@ -36,6 +36,14 @@ STREAMS: dict[str, Stream] = {
     "polymarket_ws": polymarket.run_once,
 }
 
+# What each stream subscribes to. A stream whose list is empty is not started:
+# there is nothing to record, and an empty subscription is at best a wasted
+# connection.
+WATCHED: dict[str, Callable[[Config], list[str]]] = {
+    "kalshi_ws": lambda config: config.kalshi_tickers,
+    "polymarket_ws": lambda config: config.polymarket_tokens,
+}
+
 
 async def supervise(name: str, stream: Stream, config: Config, recorder: Recorder) -> None:
     """Run one stream forever: reconnect on every exit, with backoff. STUB.
@@ -67,7 +75,16 @@ async def supervise(name: str, stream: Stream, config: Config, recorder: Recorde
 
 async def run(once: bool) -> None:
     config = config_mod.load()
-    streams = {name: (fn, Recorder(name, config.raw_dir)) for name, fn in STREAMS.items()}
+    skipped = [name for name in STREAMS if not WATCHED[name](config)]
+    if len(skipped) == len(STREAMS):
+        raise SystemExit("watchlist.json lists no markets — nothing to record")
+    for name in skipped:
+        log.warning("%s: nothing in the watchlist for this venue, stream not started", name)
+    streams = {
+        name: (fn, Recorder(name, config.raw_dir))
+        for name, fn in STREAMS.items()
+        if name not in skipped
+    }
     log.info(
         "collector starting: %d kalshi tickers, %d polymarket tokens, once=%s",
         len(config.kalshi_tickers), len(config.polymarket_tokens), once,
