@@ -25,6 +25,7 @@ to a cross-venue setting.
 | schema.sql | Postgres tables the raw JSONL loads into |
 | watchlist.json | which markets the collector records |
 | tempo/snapshot.py | daily one-row-per-market snapshot of the top markets by 24h volume on each venue (python -m tempo.snapshot) |
+| tempo/movers.py | biggest price moves between two daily snapshots (python -m tempo.movers) |
 | snapshots/ | the daily snapshot CSVs, committed automatically by .github/workflows/daily-snapshot.yml |
 | tests/ | pytest suite for everything testable offline |
 
