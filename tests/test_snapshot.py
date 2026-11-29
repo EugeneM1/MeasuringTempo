@@ -86,6 +86,21 @@ def test_fetch_kalshi_follows_cursor_and_skips_inactive(monkeypatch):
     assert [r["market_id"] for r in rows] == ["KXBUSY-1", "KXELONMARS-99"]
 
 
+def test_fetch_kalshi_warns_when_page_cap_cuts_the_listing_short(monkeypatch, capsys):
+    monkeypatch.setattr(snapshot, "KALSHI_MAX_PAGES", 2)
+    endless = {"events": [{"markets": [KALSHI_MARKET]}], "cursor": "more"}
+    monkeypatch.setattr(snapshot, "get_json", lambda url, params: endless)
+    assert len(snapshot.fetch_kalshi(TS)) == 2
+    assert "may be incomplete" in capsys.readouterr().err
+
+
+def test_fetch_kalshi_is_quiet_when_the_listing_ends(monkeypatch, capsys):
+    done = {"events": [{"markets": [KALSHI_MARKET]}], "cursor": ""}
+    monkeypatch.setattr(snapshot, "get_json", lambda url, params: done)
+    snapshot.fetch_kalshi(TS)
+    assert capsys.readouterr().err == ""
+
+
 def test_fetch_polymarket_pages_until_empty(monkeypatch):
     def fake(url, params):
         return [GAMMA_MARKET] if params["offset"] == 0 else []

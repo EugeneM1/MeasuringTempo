@@ -161,6 +161,15 @@ def fetch_kalshi(snapshot_ts: str, n: int = TOP_N) -> list[dict]:
         cursor = data.get("cursor")
         if not cursor:
             break
+    else:
+        # The loop ran out of pages with a cursor still pending: some open
+        # events were never seen, so the ranking may miss busy markets. Say
+        # so in the Actions log instead of looking like a complete snapshot.
+        print(
+            f"warning: kalshi paging stopped at KALSHI_MAX_PAGES={KALSHI_MAX_PAGES} "
+            f"with more events left; top-{n} ranking may be incomplete",
+            file=sys.stderr,
+        )
     return top_by_volume(rows, n)
 
 
