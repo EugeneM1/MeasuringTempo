@@ -41,6 +41,18 @@ Market data on both venues is public; Kalshi's WebSocket additionally needs
 an API key from a verified account (data access only — this project places
 no orders).
 
+## Running the collector
+
+```
+python -m tempo.collector --once   # one session per stream, ends on the first drop
+python -m tempo.collector          # run forever (needs supervise(), still a stub)
+```
+
+Fill in watchlist.json first: the collector only records the Kalshi tickers
+and Polymarket tokens listed there. Every message lands in
+data/raw/<stream>_<YYYY-MM-DD>.jsonl (UTC date), exactly as received plus a
+recv_ts field. Set TEMPO_RAW_DIR in .env to write somewhere else.
+
 ## Daily snapshot
 
 A GitHub Actions job runs once a day (20:17 UTC), records the 200 most-traded
