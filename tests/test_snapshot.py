@@ -125,3 +125,21 @@ def test_main_refuses_to_write_when_a_venue_is_empty(monkeypatch, tmp_path):
     with pytest.raises(SystemExit):
         snapshot.main(str(tmp_path))
     assert not list(tmp_path.rglob("*.csv"))
+
+
+def test_second_run_on_the_same_day_keeps_the_first_snapshot(monkeypatch, tmp_path):
+    busier = {**KALSHI_MARKET, "last_price_dollars": "0.9000"}
+    monkeypatch.setattr(snapshot, "fetch_polymarket", lambda ts: [snapshot.polymarket_row(GAMMA_MARKET, ts)])
+
+    monkeypatch.setattr(snapshot, "fetch_kalshi", lambda ts: [snapshot.kalshi_row(KALSHI_MARKET, ts)])
+    snapshot.main(str(tmp_path))
+    (first,) = tmp_path.glob("*/*.csv")
+    before = first.read_text()
+
+    # Same UTC date, prices have moved: the earlier file must survive as-is.
+    monkeypatch.setattr(snapshot, "fetch_kalshi", lambda ts: [snapshot.kalshi_row(busier, ts)])
+    snapshot.main(str(tmp_path))
+    assert first.read_text() == before
+    (second,) = set(tmp_path.glob("*/*.csv")) - {first}
+    assert second.name.startswith(first.stem + "_")
+    assert list(csv.DictReader(second.open()))[0]["last_price"] == "0.9"

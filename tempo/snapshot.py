@@ -191,6 +191,13 @@ def main(out_dir: str = "snapshots") -> None:
         sys.exit(f"empty venue: kalshi={len(kalshi)} polymarket={len(polymarket)} rows — not writing")
 
     path = Path(out_dir) / f"{now:%Y}" / f"{now:%Y-%m-%d}.csv"
+    if path.exists():
+        # A second run on the same UTC date (a manual run, or a scheduled run
+        # that GitHub started late) must not replace the earlier snapshot:
+        # that price history cannot be fetched again. Keep both.
+        path = path.with_name(f"{now:%Y-%m-%d_%H%M%S}.csv")
+        if path.exists():
+            sys.exit(f"{path} already exists — not overwriting")
     write_csv(kalshi + polymarket, path)
     print(f"wrote {path}: {len(kalshi)} kalshi + {len(polymarket)} polymarket rows")
 
