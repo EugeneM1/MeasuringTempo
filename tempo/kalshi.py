@@ -5,8 +5,9 @@ normally (clean close) or raises (anything else). It deliberately does NOT
 reconnect — staying alive across failures is the supervisor's job
 (collector.py), so each layer has one job.
 
-Message handling is record-first: every frame is written to the Recorder
-before any parsing, so whatever crashes the parser is already on disk.
+Message handling is record-first: every frame goes to the Recorder before
+this module looks at it, and a frame that is not JSON is recorded as-is
+(Recorder.write_frame) instead of raising.
 Unlike Phase 0, a venue "error" message or unknown type logs a line and
 continues — in an unattended collector, one bad message must not stop the
 recording of fifty healthy markets. The raw message is on disk either way.
@@ -54,8 +55,7 @@ async def run_once(config: Config, recorder: Recorder) -> None:
         }))
         log.info("kalshi: subscribed to %d markets", len(config.kalshi_tickers))
         async for frame in ws:
-            message = json.loads(frame)
-            recorder.write(message)
-            if message.get("type") == "error":
-                log.error("kalshi venue error (recorded): %s", message)
+            for message in recorder.write_frame(frame):
+                if message.get("type") == "error":
+                    log.error("kalshi venue error (recorded): %s", message)
         log.info("kalshi: server closed cleanly: code=%s", ws.close_code)

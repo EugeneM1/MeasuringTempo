@@ -15,9 +15,12 @@ database outage never loses data.
 """
 
 import json
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import IO
+
+log = logging.getLogger("tempo.recorder")
 
 
 class Recorder:
@@ -46,6 +49,31 @@ class Recorder:
         f.write(json.dumps({**message, "recv_ts": recv.isoformat(timespec="milliseconds")}) + "\n")
         f.flush()  # a crash loses at most the OS buffer, not our queue
         return recv
+
+    def write_frame(self, frame: str | bytes) -> list[dict]:
+        """Record one WebSocket frame, whatever it holds; returns what was written.
+
+        A JSON object is one line; a JSON array is one line per element (a
+        venue's initial snapshot arrives that way; an empty array has nothing
+        to record). Anything else — plain
+        text, binary, a bare number — is still recorded, wrapped as
+        {"unparsed_frame": "<the text>"}, with a warning in the log. A frame
+        we cannot parse is exactly the one we will want to look at later, and
+        it must not end the session for every other market.
+        """
+        if isinstance(frame, bytes):
+            frame = frame.decode("utf-8", errors="replace")
+        try:
+            payload = json.loads(frame)
+        except json.JSONDecodeError:
+            payload = None
+        items = payload if isinstance(payload, list) else [payload]
+        if not all(isinstance(item, dict) for item in items):
+            log.warning("%s: frame is not a JSON object, recorded as-is: %.200s", self.stream, frame)
+            items = [{"unparsed_frame": frame}]
+        for item in items:
+            self.write(item)
+        return items
 
     def close(self) -> None:
         if self._file is not None:

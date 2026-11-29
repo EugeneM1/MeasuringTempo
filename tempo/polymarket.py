@@ -43,11 +43,10 @@ async def run_once(config: Config, recorder: Recorder) -> None:
             async for frame in ws:
                 if frame == "PONG":
                     continue
-                payload = json.loads(frame)
                 # Initial snapshots arrive as one array frame; updates as
-                # single objects. One recorded line per event either way.
-                for event in payload if isinstance(payload, list) else [payload]:
-                    recorder.write(event)
+                # single objects. One recorded line per event either way, and
+                # a frame that is not JSON is recorded as-is, not raised.
+                recorder.write_frame(frame)
             log.info("polymarket: server closed cleanly: code=%s", ws.close_code)
         finally:
             keeper.cancel()
