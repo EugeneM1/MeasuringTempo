@@ -54,15 +54,31 @@ COLUMNS = [
 ]
 
 
+def worth_retrying(exc: Exception) -> bool:
+    """Could the same request succeed if we simply sent it again?
+
+    Yes for timeouts, dropped connections, 5xx (the server's problem) and a
+    garbled body. No for most 4xx: the server understood the request and
+    refused it (bad parameter, moved endpoint), and it will refuse the
+    identical request again. 408 (request timeout) and 429 (rate limited)
+    are the two 4xx codes that mean "try later".
+    """
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        return status >= 500 or status in (408, 429)
+    return True
+
+
 def get_json(url: str, params: dict) -> object:
-    """GET with a few retries; raises on the final failure."""
+    """GET with a few retries; raises on the final failure, or at once on an
+    error that retrying cannot fix (see worth_retrying)."""
     for attempt in range(1, RETRIES + 1):
         try:
             resp = httpx.get(url, params=params, timeout=TIMEOUT_S)
             resp.raise_for_status()
             return resp.json()
-        except (httpx.HTTPError, json.JSONDecodeError):
-            if attempt == RETRIES:
+        except (httpx.HTTPError, json.JSONDecodeError) as exc:
+            if attempt == RETRIES or not worth_retrying(exc):
                 raise
             time.sleep(5 * attempt)
 
