@@ -1,0 +1,13 @@
+# Keep the build context small and secret-free. The Dockerfile only COPYs
+# requirements.txt, tempo/ and watchlist.json, but without this file Docker
+# still uploads everything here to the daemon on every build.
+.env
+*.pem
+.git/
+.github/
+.venv/
+__pycache__/
+.pytest_cache/
+data/
+snapshots/
+tests/
