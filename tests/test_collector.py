@@ -3,17 +3,31 @@
 import asyncio
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
 from tempo import collector
 from tempo.config import Config
 
 
-def make_config(tmp_path, kalshi=(), polymarket=()):
+def write_key(path, key=None, password=None):
+    """Write a private key as PEM (a fresh Ed25519 key unless one is given)."""
+    key = key or ed25519.Ed25519PrivateKey.generate()
+    encryption = (
+        serialization.BestAvailableEncryption(password) if password else serialization.NoEncryption()
+    )
+    path.write_bytes(
+        key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, encryption)
+    )
+    return str(path)
+
+
+def make_config(tmp_path, kalshi=(), polymarket=(), key_path=None):
     return Config(
         kalshi_tickers=list(kalshi),
         polymarket_tokens=list(polymarket),
         kalshi_key_id="kid",
-        kalshi_key_path="/keys/k.pem",
+        kalshi_key_path=key_path or write_key(tmp_path / "k.pem"),
         raw_dir=tmp_path,
     )
 
@@ -56,3 +70,33 @@ def test_empty_watchlist_exits_with_a_clear_message(monkeypatch, tmp_path, start
     with pytest.raises(SystemExit, match="no markets"):
         asyncio.run(collector.run(once=True))
     assert started == []
+
+
+def bad_key_paths(tmp_path):
+    not_pem = tmp_path / "not-a-key.pem"
+    not_pem.write_text("this is not a PEM file")
+    return {
+        "missing file": str(tmp_path / "typo.pem"),
+        "not a PEM key": str(not_pem),
+        "password-protected": write_key(tmp_path / "locked.pem", password=b"hunter2"),
+        # A valid key of a kind Kalshi does not issue (elliptic curve P-256).
+        "unsupported type": write_key(tmp_path / "ec.pem", key=ec.generate_private_key(ec.SECP256R1())),
+    }
+
+
+@pytest.mark.parametrize("problem", ["missing file", "not a PEM key", "password-protected", "unsupported type"])
+def test_unusable_kalshi_key_stops_startup_before_any_stream(monkeypatch, tmp_path, started, problem):
+    key_path = bad_key_paths(tmp_path)[problem]
+    cfg = make_config(tmp_path, kalshi=["KXONE-1"], polymarket=["123"], key_path=key_path)
+    monkeypatch.setattr(collector.config_mod, "load", lambda: cfg)
+    with pytest.raises(SystemExit, match="KALSHI_KEY_PATH") as excinfo:
+        asyncio.run(collector.run(once=True))
+    assert key_path in str(excinfo.value)
+    assert started == []
+
+
+def test_kalshi_key_is_not_checked_when_no_kalshi_market_is_watched(monkeypatch, tmp_path, started):
+    cfg = make_config(tmp_path, polymarket=["123"], key_path=str(tmp_path / "typo.pem"))
+    monkeypatch.setattr(collector.config_mod, "load", lambda: cfg)
+    asyncio.run(collector.run(once=True))
+    assert started == ["polymarket_ws"]
