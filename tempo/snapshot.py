@@ -139,6 +139,21 @@ def top_by_volume(rows: list[dict], n: int) -> list[dict]:
     return sorted(rows, key=lambda r: r["volume_24h"] or 0.0, reverse=True)[:n]
 
 
+def unique_markets(rows: list[dict]) -> list[dict]:
+    """Drop repeated market_ids, keeping the first row seen for each.
+
+    Both venues are read one page at a time while trading carries on. On
+    Polymarket the listing is sorted by 24h volume, so a market whose volume
+    rank drops between two requests slides onto the next page and is sent a
+    second time. Two rows for one market in one snapshot would count that
+    market twice in every later analysis.
+    """
+    first_seen: dict[str, dict] = {}
+    for row in rows:
+        first_seen.setdefault(row["market_id"], row)
+    return list(first_seen.values())
+
+
 def fetch_polymarket(snapshot_ts: str, n: int = TOP_N) -> list[dict]:
     """Top-n open Polymarket markets. Gamma sorts by volume for us."""
     rows: list[dict] = []
@@ -157,6 +172,9 @@ def fetch_polymarket(snapshot_ts: str, n: int = TOP_N) -> list[dict]:
         if not page:
             break
         rows.extend(polymarket_row(m, snapshot_ts) for m in page if m.get("conditionId"))
+        # Deduplicate before the loop checks len(rows): a repeat must not
+        # count toward n, or the snapshot would end up short.
+        rows = unique_markets(rows)
         offset += POLYMARKET_PAGE
     return top_by_volume(rows, n)
 
@@ -186,7 +204,7 @@ def fetch_kalshi(snapshot_ts: str, n: int = TOP_N) -> list[dict]:
             f"with more events left; top-{n} ranking may be incomplete",
             file=sys.stderr,
         )
-    return top_by_volume(rows, n)
+    return top_by_volume(unique_markets(rows), n)
 
 
 def write_csv(rows: list[dict], path: Path) -> None:
