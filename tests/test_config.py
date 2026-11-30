@@ -56,3 +56,29 @@ def test_comment_keys_are_ignored(tmp_path, monkeypatch):
     monkeypatch.setenv("KALSHI_KEY_PATH", "/keys/k.pem")
     cfg = config_mod.load(wl)
     assert cfg.kalshi_tickers == [] and cfg.polymarket_tokens == ["123"]
+
+
+def test_missing_watchlist_file_says_where_it_looked(tmp_path, monkeypatch):
+    monkeypatch.setenv("KALSHI_KEY_ID", "kid")
+    monkeypatch.setenv("KALSHI_KEY_PATH", "/keys/k.pem")
+    with pytest.raises(ValueError, match="watchlist.json not found"):
+        config_mod.load(tmp_path / "watchlist.json")
+
+
+def test_invalid_json_names_the_file_and_the_line(tmp_path, monkeypatch):
+    # A trailing comma is the classic hand-editing mistake; JSON forbids it.
+    wl = tmp_path / "watchlist.json"
+    wl.write_text('{\n  "kalshi_tickers": ["T1",],\n  "polymarket_tokens": []\n}')
+    monkeypatch.setenv("KALSHI_KEY_ID", "kid")
+    monkeypatch.setenv("KALSHI_KEY_PATH", "/keys/k.pem")
+    with pytest.raises(ValueError, match=r"watchlist\.json is not valid JSON.*line 2"):
+        config_mod.load(wl)
+
+
+def test_repeated_id_is_rejected_and_named(tmp_path, monkeypatch):
+    wl = tmp_path / "watchlist.json"
+    wl.write_text(json.dumps({"polymarket_tokens": ["123", "456", "123"]}))
+    monkeypatch.setenv("KALSHI_KEY_ID", "kid")
+    monkeypatch.setenv("KALSHI_KEY_PATH", "/keys/k.pem")
+    with pytest.raises(ValueError, match=r"polymarket_tokens.*more than once.*'123'"):
+        config_mod.load(wl)

@@ -38,6 +38,11 @@ def _id_list(watchlist: dict, key: str, watchlist_path: str | Path) -> list[str]
     value = watchlist.get(key, [])
     if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
         raise ValueError(f"{key} in {watchlist_path} must be a list of non-empty strings, got {value!r}")
+    repeated = sorted({v for v in value if value.count(v) > 1})
+    if repeated:
+        # Almost always a copy-paste slip; subscribing to one market twice is
+        # never what was meant, so say which entry it is instead of guessing.
+        raise ValueError(f"{key} in {watchlist_path} lists the same id more than once: {repeated}")
     return value
 
 
@@ -51,7 +56,17 @@ def _require_env(name: str) -> str:
 
 def load(watchlist_path: str | Path = "watchlist.json") -> Config:
     load_dotenv()
-    watchlist = json.loads(Path(watchlist_path).read_text())
+    try:
+        text = Path(watchlist_path).read_text()
+    except FileNotFoundError:
+        raise ValueError(
+            f"watchlist file {watchlist_path} not found — run the collector from the repo root"
+        ) from None
+    try:
+        watchlist = json.loads(text)
+    except json.JSONDecodeError as exc:
+        # The bare JSONDecodeError gives a line and column but not the file.
+        raise ValueError(f"{watchlist_path} is not valid JSON: {exc}") from exc
     if not isinstance(watchlist, dict):
         raise ValueError(f"{watchlist_path} must contain a JSON object, got {type(watchlist).__name__}")
     # Keys starting with "_" are comments, ignored.
