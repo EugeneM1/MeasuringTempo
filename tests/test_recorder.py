@@ -44,3 +44,37 @@ def test_rejects_message_that_already_has_recv_ts(tmp_path):
     rec = Recorder("teststream", raw_dir=tmp_path)
     with pytest.raises(ValueError):
         rec.write({"recv_ts": "imposter"})
+
+
+def test_write_frame_records_an_object_as_one_line(tmp_path):
+    rec = Recorder("teststream", raw_dir=tmp_path)
+    assert rec.write_frame('{"type": "ticker"}') == [{"type": "ticker"}]
+    rec.close()
+    (line,) = read_lines(next(tmp_path.iterdir()))
+    assert line["type"] == "ticker" and "recv_ts" in line
+
+
+def test_write_frame_splits_an_array_into_one_line_per_event(tmp_path):
+    rec = Recorder("teststream", raw_dir=tmp_path)
+    rec.write_frame('[{"n": 1}, {"n": 2}]')
+    rec.close()
+    assert [l["n"] for l in read_lines(next(tmp_path.iterdir()))] == [1, 2]
+
+
+@pytest.mark.parametrize("frame", ["INVALID OPERATION", "", "42", '[{"n": 1}, "stray"]', b"\xff\x00"])
+def test_write_frame_keeps_what_it_cannot_parse(tmp_path, caplog, frame):
+    rec = Recorder("teststream", raw_dir=tmp_path)
+    (written,) = rec.write_frame(frame)
+    rec.close()
+    (line,) = read_lines(next(tmp_path.iterdir()))
+    text = frame.decode(errors="replace") if isinstance(frame, bytes) else frame
+    assert written == {"unparsed_frame": text}
+    assert line["unparsed_frame"] == text and "recv_ts" in line
+    assert "not a JSON object" in caplog.text
+
+
+def test_write_frame_writes_nothing_for_an_empty_array(tmp_path):
+    rec = Recorder("teststream", raw_dir=tmp_path)
+    assert rec.write_frame("[]") == []
+    rec.close()
+    assert list(tmp_path.iterdir()) == []
