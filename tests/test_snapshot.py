@@ -88,8 +88,14 @@ def test_fetch_kalshi_follows_cursor_and_skips_inactive(monkeypatch):
 
 def test_fetch_kalshi_warns_when_page_cap_cuts_the_listing_short(monkeypatch, capsys):
     monkeypatch.setattr(snapshot, "KALSHI_MAX_PAGES", 2)
-    endless = {"events": [{"markets": [KALSHI_MARKET]}], "cursor": "more"}
-    monkeypatch.setattr(snapshot, "get_json", lambda url, params: endless)
+    served = []
+
+    def endless(url, params):
+        # A different market on every page, and always another page to come.
+        served.append({**KALSHI_MARKET, "ticker": f"KXPAGE-{len(served)}"})
+        return {"events": [{"markets": [served[-1]]}], "cursor": "more"}
+
+    monkeypatch.setattr(snapshot, "get_json", endless)
     assert len(snapshot.fetch_kalshi(TS)) == 2
     assert "may be incomplete" in capsys.readouterr().err
 
@@ -107,6 +113,54 @@ def test_fetch_polymarket_pages_until_empty(monkeypatch):
 
     monkeypatch.setattr(snapshot, "get_json", fake)
     assert len(snapshot.fetch_polymarket(TS)) == 1
+
+
+def test_unique_markets_keeps_the_first_row_for_each_market():
+    rows = [
+        {"market_id": "A", "last_price": 0.40},
+        {"market_id": "B", "last_price": 0.10},
+        {"market_id": "A", "last_price": 0.45},
+    ]
+    assert snapshot.unique_markets(rows) == rows[:2]
+
+
+def test_fetch_polymarket_drops_a_market_repeated_on_the_next_page(monkeypatch):
+    # Between the two requests "0xslid" lost a place in the volume ranking,
+    # so it is the last market of page 1 and again the first of page 2.
+    def market(condition_id, volume):
+        return {**GAMMA_MARKET, "conditionId": condition_id, "volume24hr": volume}
+
+    pages = {
+        0: [market("0xtop", 300.0), market("0xslid", 200.0)],
+        100: [market("0xslid", 190.0), market("0xnext", 100.0)],
+    }
+    monkeypatch.setattr(snapshot, "get_json", lambda url, params: pages.get(params["offset"], []))
+    rows = snapshot.fetch_polymarket(TS)
+    assert [r["market_id"] for r in rows] == ["0xtop", "0xslid", "0xnext"]
+    assert rows[1]["volume_24h"] == 200.0  # the first sighting is the one kept
+
+
+def test_fetch_polymarket_repeats_do_not_count_toward_n(monkeypatch):
+    def market(condition_id, volume):
+        return {**GAMMA_MARKET, "conditionId": condition_id, "volume24hr": volume}
+
+    pages = {
+        0: [market("0xa", 300.0), market("0xb", 200.0)],
+        100: [market("0xb", 200.0), market("0xc", 100.0)],
+    }
+    monkeypatch.setattr(snapshot, "get_json", lambda url, params: pages.get(params["offset"], []))
+    # Counting the repeat, three rows would be in hand after page 2 and the
+    # loop could stop one market short of the three asked for.
+    assert [r["market_id"] for r in snapshot.fetch_polymarket(TS, n=3)] == ["0xa", "0xb", "0xc"]
+
+
+def test_fetch_kalshi_drops_a_market_listed_twice(monkeypatch):
+    pages = {
+        None: {"events": [{"markets": [KALSHI_MARKET]}], "cursor": "page2"},
+        "page2": {"events": [{"markets": [KALSHI_MARKET]}], "cursor": ""},
+    }
+    monkeypatch.setattr(snapshot, "get_json", lambda url, params: pages[params.get("cursor")])
+    assert [r["market_id"] for r in snapshot.fetch_kalshi(TS)] == ["KXELONMARS-99"]
 
 
 def test_main_writes_dated_csv(monkeypatch, tmp_path):
