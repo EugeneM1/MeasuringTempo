@@ -5,7 +5,7 @@ import base64
 
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
 
 from tempo.signing import auth_headers, sign_request
 
@@ -48,6 +48,15 @@ def test_tampered_message_rejected(tmp_path):
     signature = base64.b64decode(sign_request(write_pem(tmp_path, key, "ed.pem"), TS, METHOD, PATH))
     with pytest.raises(Exception):
         key.public_key().verify(signature, MESSAGE + b"x")
+
+
+def test_unsupported_key_type_is_refused_by_name(tmp_path):
+    # A valid private key, but elliptic-curve P-256: Kalshi does not issue
+    # these, and signing with a scheme the server does not expect would only
+    # fail later as an unexplained 401.
+    key = ec.generate_private_key(ec.SECP256R1())
+    with pytest.raises(TypeError, match="unsupported key type.*Ed25519 or RSA"):
+        sign_request(write_pem(tmp_path, key, "ec.pem"), TS, METHOD, PATH)
 
 
 def test_auth_headers_shape(tmp_path):
