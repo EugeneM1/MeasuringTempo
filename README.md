@@ -62,6 +62,10 @@ Polymarket, so compare it within a venue, not across. This is the price
 history the calibration question needs: what the market said before each
 event resolved.
 
+To check that the files collected so far are intact (no missed day, no
+damaged rows), run python -m tempo.check_snapshots. It only reads snapshots/
+and exits non-zero if it finds a problem.
+
 ## Status
 
 Phase 1 in progress: collector package scaffolded; reconnect supervisor and
