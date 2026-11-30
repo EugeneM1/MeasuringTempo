@@ -24,6 +24,7 @@ from . import config as config_mod
 from . import kalshi, polymarket
 from .config import Config
 from .recorder import Recorder
+from .signing import sign_request
 
 log = logging.getLogger("tempo.collector")
 
@@ -73,6 +74,23 @@ async def supervise(name: str, stream: Stream, config: Config, recorder: Recorde
     raise NotImplementedError("supervise() is Eugene's component — spec above")
 
 
+def check_kalshi_key(config: Config) -> None:
+    """Stop at startup if the Kalshi private key cannot sign a request.
+
+    Without this, a wrong KALSHI_KEY_PATH (typo, unmounted Docker volume,
+    password-protected key) only shows up inside the first Kalshi session —
+    after the Polymarket stream is already running, and as an error a
+    reconnect loop would retry forever although no retry can fix it. Signing
+    a throwaway message here exercises the same code path a real connect uses.
+    """
+    try:
+        sign_request(config.kalshi_key_path, 0, "GET", "/")
+    except (OSError, ValueError, TypeError) as exc:
+        raise SystemExit(
+            f"cannot use the Kalshi private key at KALSHI_KEY_PATH={config.kalshi_key_path}: {exc}"
+        ) from exc
+
+
 async def run(once: bool) -> None:
     config = config_mod.load()
     skipped = [name for name in STREAMS if not WATCHED[name](config)]
@@ -80,6 +98,8 @@ async def run(once: bool) -> None:
         raise SystemExit("watchlist.json lists no markets — nothing to record")
     for name in skipped:
         log.warning("%s: nothing in the watchlist for this venue, stream not started", name)
+    if "kalshi_ws" not in skipped:
+        check_kalshi_key(config)
     streams = {
         name: (fn, Recorder(name, config.raw_dir))
         for name, fn in STREAMS.items()
