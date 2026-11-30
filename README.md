@@ -30,6 +30,9 @@ to a cross-venue setting.
 
 ## Setup
 
+Needs Python 3.11 or newer (the collector uses asyncio.TaskGroup, which
+older versions do not have). CI and the Docker image use 3.12.
+
 ```
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
@@ -52,6 +55,40 @@ Fill in watchlist.json first: the collector only records the Kalshi tickers
 and Polymarket tokens listed there. Every message lands in
 data/raw/<stream>_<YYYY-MM-DD>.jsonl (UTC date), exactly as received plus a
 recv_ts field. Set TEMPO_RAW_DIR in .env to write somewhere else.
+
+## Running with Docker
+
+docker-compose.yml runs the collector next to a Postgres database, for a
+laptop or a VPS that should keep recording after you log out:
+
+```
+docker compose up -d --build        # build the image, start both containers
+docker compose logs -f collector    # watch the collector's log
+docker compose down                 # stop (recorded data and the database are kept)
+```
+
+What it expects, and what to know before relying on it:
+
+- .env must exist (same file as in Setup). KALSHI_KEY_PATH from .env is
+  ignored inside the container: the key is read from /keys/kalshi.pem.
+- Your private key must be a file named kalshi.pem in ~/.kalshi. To keep it
+  in another folder, set KALSHI_KEY_DIR=/that/folder in .env. The folder is
+  mounted read-only.
+- Raw JSONL lands in ./data/raw on the host, the same place as a run
+  without Docker, so it survives the container being rebuilt.
+- watchlist.json is copied into the image when it is built. After editing
+  it, run docker compose up -d --build again, or the container keeps
+  recording the old list.
+- The container starts python -m tempo.collector without --once, so until
+  supervise() is written it exits with NotImplementedError and Docker
+  restarts it in a loop (restart: unless-stopped). For a single session in
+  the container today: docker compose run --rm collector python -m
+  tempo.collector --once
+- Postgres listens on localhost:5432 only (database tempo, user tempo,
+  password from POSTGRES_PASSWORD in .env, default tempo-local-only).
+  schema.sql is applied the first time the database starts with an empty
+  volume; later edits to schema.sql are not applied automatically. Nothing
+  loads data into Postgres yet.
 
 ## Daily snapshot
 
