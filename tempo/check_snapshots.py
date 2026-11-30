@@ -1,0 +1,151 @@
+"""Health check for the daily snapshot files — is the price history intact?
+
+tempo/snapshot.py writes one CSV per run under snapshots/, unattended. That
+history cannot be fetched again later, so a missed day or a damaged file is
+worth finding the same week, not when the calibration analysis starts. This
+reads every file and reports anything that looks wrong:
+
+    python -m tempo.check_snapshots              # check snapshots/
+    python -m tempo.check_snapshots --dir DIR    # check another directory
+
+It prints one line per file, then any problems, and exits non-zero if it
+found one (so it can be used as a CI step later). Standard library only,
+read-only: it never writes to snapshots/.
+
+What counts as a problem:
+
+- a header that is not exactly snapshot.COLUMNS, or more than one
+  snapshot_ts in a file (a file should be one run);
+- a venue with no rows, or the same market listed twice for a venue;
+- a number that does not parse, a price outside 0..1, or a bid above the ask;
+- a file whose name does not start with the UTC date of its snapshot_ts;
+- more than MAX_GAP_HOURS between one snapshot and the next. The gap is
+  measured between run times, not calendar dates, because GitHub starts
+  scheduled jobs late and the run time drifts by hours from day to day.
+
+An empty bid or ask is NOT a problem: it means that side of the book was
+empty when the snapshot was taken.
+"""
+
+import argparse
+import csv
+import sys
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+
+from .snapshot import COLUMNS
+
+VENUES = ("kalshi", "polymarket")
+PRICE_COLUMNS = ("yes_bid", "yes_ask", "last_price")
+NUMBER_COLUMNS = PRICE_COLUMNS + ("volume_24h", "volume_total")
+MAX_GAP_HOURS = 36   # the job is daily; allow half a day of scheduling delay
+
+
+def number(row: dict, column: str, problems: list[str]) -> float | None:
+    """The column as a float, None if empty; records a problem if it is not a number."""
+    text = row[column]
+    if text == "":
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        problems.append(f"{row['venue']} {row['market_id']}: {column} is not a number: {text!r}")
+        return None
+
+
+def check_rows(rows: list[dict]) -> list[str]:
+    """Problems inside one file's rows (see the module docstring for the list)."""
+    problems: list[str] = []
+    stamps = sorted({row["snapshot_ts"] for row in rows})
+    if len(stamps) != 1:
+        problems.append(f"expected one snapshot_ts, found {len(stamps)}: {stamps[:3]}")
+    per_venue = Counter(row["venue"] for row in rows)
+    for venue in VENUES:
+        if not per_venue[venue]:
+            problems.append(f"no {venue} rows")
+    seen = Counter((row["venue"], row["market_id"]) for row in rows)
+    for (venue, market_id), count in seen.items():
+        if count > 1:
+            problems.append(f"{venue} {market_id}: listed {count} times")
+    for row in rows:
+        values = {column: number(row, column, problems) for column in NUMBER_COLUMNS}
+        for column in PRICE_COLUMNS:
+            value = values[column]
+            if value is not None and not 0.0 <= value <= 1.0:
+                problems.append(f"{row['venue']} {row['market_id']}: {column}={value} is outside 0..1")
+        bid, ask = values["yes_bid"], values["yes_ask"]
+        if bid is not None and ask is not None and bid > ask:
+            problems.append(f"{row['venue']} {row['market_id']}: yes_bid {bid} is above yes_ask {ask}")
+    return problems
+
+
+def check_file(path: Path) -> tuple[datetime | None, str, list[str]]:
+    """Check one CSV. Returns (snapshot time or None, one-line summary, problems)."""
+    with path.open(newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        header = reader.fieldnames
+        rows = list(reader)
+    if header != COLUMNS:
+        return None, "unreadable", [f"header is {header}, expected {COLUMNS}"]
+    if not rows:
+        return None, "empty", ["no rows"]
+    problems = check_rows(rows)
+    try:
+        taken = datetime.fromisoformat(rows[0]["snapshot_ts"])
+    except ValueError:
+        return None, "unreadable", problems + [f"snapshot_ts is not a time: {rows[0]['snapshot_ts']!r}"]
+    if not path.name.startswith(f"{taken:%Y-%m-%d}"):
+        problems.append(f"file name does not start with the snapshot's UTC date {taken:%Y-%m-%d}")
+    per_venue = Counter(row["venue"] for row in rows)
+    counts = " + ".join(f"{per_venue[venue]} {venue}" for venue in VENUES)
+    return taken, f"taken {taken:%Y-%m-%d %H:%M} UTC, {counts}", problems
+
+
+def check_gaps(taken: list[tuple[datetime, Path]]) -> list[str]:
+    """Problems between files: consecutive snapshots too far apart."""
+    problems = []
+    ordered = sorted(taken)
+    for (earlier, earlier_path), (later, later_path) in zip(ordered, ordered[1:]):
+        hours = (later - earlier).total_seconds() / 3600
+        if hours > MAX_GAP_HOURS:
+            problems.append(
+                f"{hours:.0f} hours with no snapshot between {earlier_path.name} and {later_path.name}"
+            )
+    return problems
+
+
+def report(snapshot_dir: str | Path) -> tuple[str, int]:
+    """The full text report for a directory, and how many problems it lists."""
+    paths = sorted(Path(snapshot_dir).glob("*/*.csv"))
+    if not paths:
+        return f"no snapshot files under {snapshot_dir}", 1
+    lines, problems, taken = [], [], []
+    for path in paths:
+        when, summary, found = check_file(path)
+        lines.append(f"{path}: {summary}")
+        problems.extend(f"{path}: {problem}" for problem in found)
+        if when is not None:
+            taken.append((when, path))
+    problems.extend(check_gaps(taken))
+    lines.append("")
+    if problems:
+        lines.append(f"{len(problems)} problem(s) in {len(paths)} file(s):")
+        lines.extend(f"  {problem}" for problem in problems)
+    else:
+        lines.append(f"{len(paths)} file(s), no problems found")
+    return "\n".join(lines), len(problems)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Check the daily snapshot CSVs for gaps and bad rows.")
+    parser.add_argument("--dir", default="snapshots", help="snapshot directory (default: snapshots)")
+    args = parser.parse_args(argv)
+    text, problem_count = report(args.dir)
+    print(text)
+    if problem_count:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
