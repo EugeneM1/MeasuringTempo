@@ -14,6 +14,8 @@ is a planned Phase 1 extension; explicit lists keep the first deployment
 simple and auditable.
 
 Secrets stay in .env (KALSHI_KEY_ID, KALSHI_KEY_PATH), never in watchlist.json.
+They are only required when kalshi_tickers is not empty: recording Polymarket
+alone needs no key.
 """
 
 import json
@@ -73,10 +75,16 @@ def load(watchlist_path: str | Path = "watchlist.json") -> Config:
     unknown = {k for k in watchlist if not k.startswith("_")} - {"kalshi_tickers", "polymarket_tokens"}
     if unknown:
         raise ValueError(f"unknown keys in {watchlist_path}: {sorted(unknown)}")
+    kalshi_tickers = _id_list(watchlist, "kalshi_tickers", watchlist_path)
+    # The Kalshi key is only used to open the Kalshi WebSocket. Polymarket's
+    # market feed is public, so a watchlist with no Kalshi tickers must not
+    # demand a key the run will never use (the collector does not start the
+    # Kalshi stream in that case). The two fields are then empty strings.
+    need_key = bool(kalshi_tickers)
     return Config(
-        kalshi_tickers=_id_list(watchlist, "kalshi_tickers", watchlist_path),
+        kalshi_tickers=kalshi_tickers,
         polymarket_tokens=_id_list(watchlist, "polymarket_tokens", watchlist_path),
-        kalshi_key_id=_require_env("KALSHI_KEY_ID"),
-        kalshi_key_path=_require_env("KALSHI_KEY_PATH"),
+        kalshi_key_id=_require_env("KALSHI_KEY_ID") if need_key else os.environ.get("KALSHI_KEY_ID", ""),
+        kalshi_key_path=_require_env("KALSHI_KEY_PATH") if need_key else os.environ.get("KALSHI_KEY_PATH", ""),
         raw_dir=Path(os.environ.get("TEMPO_RAW_DIR", "data/raw")),
     )
