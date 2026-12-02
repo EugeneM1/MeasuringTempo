@@ -100,3 +100,42 @@ def test_kalshi_key_is_not_checked_when_no_kalshi_market_is_watched(monkeypatch,
     monkeypatch.setattr(collector.config_mod, "load", lambda: cfg)
     asyncio.run(collector.run(once=True))
     assert started == ["polymarket_ws"]
+
+
+def test_once_a_failing_stream_ends_the_run_and_every_file_is_closed(monkeypatch, tmp_path):
+    # What --once does today when one venue's session crashes: the other
+    # stream is cancelled, the error comes out of run(), and both raw files
+    # are closed with what was written before the crash safely on disk.
+    recorders = {}
+    polymarket_cancelled = []
+
+    async def kalshi_fails(config, recorder):
+        recorders["kalshi_ws"] = recorder
+        recorder.write({"type": "ticker"})
+        await asyncio.sleep(0)          # let the other stream start first
+        raise RuntimeError("kalshi connection lost")
+
+    async def polymarket_stays_open(config, recorder):
+        recorders["polymarket_ws"] = recorder
+        recorder.write({"event_type": "book"})
+        try:
+            await asyncio.Event().wait()    # a healthy session: never ends on its own
+        except asyncio.CancelledError:
+            polymarket_cancelled.append(True)
+            raise
+
+    monkeypatch.setattr(
+        collector, "STREAMS", {"kalshi_ws": kalshi_fails, "polymarket_ws": polymarket_stays_open}
+    )
+    cfg = make_config(tmp_path, kalshi=["KXONE-1"], polymarket=["123"])
+    monkeypatch.setattr(collector.config_mod, "load", lambda: cfg)
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        asyncio.run(asyncio.wait_for(collector.run(once=True), 5))
+
+    assert [str(exc) for exc in excinfo.value.exceptions] == ["kalshi connection lost"]
+    assert polymarket_cancelled == [True]
+    assert all(recorder._file is None for recorder in recorders.values())   # close() ran for both
+    files = sorted(tmp_path.glob("*.jsonl"))
+    assert [path.name.split("_ws_")[0] for path in files] == ["kalshi", "polymarket"]
+    assert all(len(path.read_text().splitlines()) == 1 for path in files)
