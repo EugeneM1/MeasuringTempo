@@ -73,6 +73,23 @@ def test_write_frame_keeps_what_it_cannot_parse(tmp_path, caplog, frame):
     assert "not a JSON object" in caplog.text
 
 
+@pytest.mark.parametrize(
+    "frame",
+    ['{"type": "ticker", "recv_ts": 1791380000}', '[{"n": 1}, {"n": 2, "recv_ts": "venue time"}]'],
+)
+def test_write_frame_keeps_a_message_that_has_its_own_recv_ts(tmp_path, caplog, frame):
+    # write() raises for these. From write_frame that would end the session
+    # with the frame not recorded (or, for an array, half recorded).
+    rec = Recorder("teststream", raw_dir=tmp_path)
+    (written,) = rec.write_frame(frame)
+    rec.close()
+    (line,) = read_lines(next(tmp_path.iterdir()))
+    assert written == {"unparsed_frame": frame}
+    assert line["unparsed_frame"] == frame            # the venue's text, untouched
+    assert line["recv_ts"].startswith("20")           # and our own receipt time
+    assert "already has a recv_ts field" in caplog.text
+
+
 def test_write_frame_writes_nothing_for_an_empty_array(tmp_path):
     rec = Recorder("teststream", raw_dir=tmp_path)
     assert rec.write_frame("[]") == []
