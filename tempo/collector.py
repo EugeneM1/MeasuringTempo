@@ -92,7 +92,13 @@ def check_kalshi_key(config: Config) -> None:
 
 
 async def run(once: bool) -> None:
-    config = config_mod.load()
+    try:
+        config = config_mod.load()
+    except ValueError as exc:
+        # config.load() explains every problem it finds in one sentence (a
+        # missing .env value, a watchlist that is not valid JSON, ...). Exit
+        # with that sentence instead of a traceback that buries it.
+        raise SystemExit(f"cannot start the collector: {exc}") from None
     skipped = [name for name in STREAMS if not WATCHED[name](config)]
     if len(skipped) == len(STREAMS):
         raise SystemExit("watchlist.json lists no markets — nothing to record")
