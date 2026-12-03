@@ -106,6 +106,12 @@ To check that the files collected so far are intact (no missed day, no
 damaged rows), run python -m tempo.check_snapshots. It only reads snapshots/
 and exits non-zero if it finds a problem.
 
+To see how much day-by-day history is building up, run python -m
+tempo.coverage. Each snapshot keeps only the 200 busiest markets per venue,
+so many markets are recorded once and never again; this counts how many
+snapshots each market appears in (add --list N to name the markets that are
+in at least N).
+
 ## Status
 
 Phase 1 in progress: collector package scaffolded; reconnect supervisor and
