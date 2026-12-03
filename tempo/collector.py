@@ -18,6 +18,7 @@ already works, and --once proves it.
 import argparse
 import asyncio
 import logging
+import signal
 from collections.abc import Awaitable, Callable
 
 from . import config as config_mod
@@ -91,6 +92,30 @@ def check_kalshi_key(config: Config) -> None:
         ) from exc
 
 
+def stop_on_sigterm() -> None:
+    """Make SIGTERM end the collector the way Ctrl-C does: cancel, then tidy up.
+
+    SIGTERM is what "docker compose down" and "docker stop" send. Python has
+    no handler for it by default, and inside a container the collector is
+    process 1, which the kernel only signals when a handler is installed: so
+    without this Docker waits ten seconds and then kills the process. With it
+    the task running run() is cancelled, which cancels every stream and
+    reaches the finally block that closes the raw files.
+    """
+    task = asyncio.current_task()
+
+    def stop() -> None:
+        log.info("SIGTERM received, stopping")
+        task.cancel()
+
+    try:
+        asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop)
+    except (NotImplementedError, RuntimeError, ValueError):
+        # Windows has no add_signal_handler, and it only works in the main
+        # thread. Ctrl-C still stops the collector in both cases.
+        pass
+
+
 async def run(once: bool) -> None:
     try:
         config = config_mod.load()
@@ -115,6 +140,7 @@ async def run(once: bool) -> None:
         "collector starting: %d kalshi tickers, %d polymarket tokens, once=%s",
         len(config.kalshi_tickers), len(config.polymarket_tokens), once,
     )
+    stop_on_sigterm()
     try:
         async with asyncio.TaskGroup() as tg:
             for name, (fn, recorder) in streams.items():
@@ -135,7 +161,14 @@ def main() -> None:
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    asyncio.run(run(once=args.once))
+    try:
+        asyncio.run(run(once=args.once))
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        # Ctrl-C or SIGTERM: somebody asked the collector to stop. By the
+        # time we get here asyncio has cancelled every stream and run() has
+        # closed the raw files, so say so in one line instead of ending on a
+        # traceback that looks like a crash.
+        log.info("collector stopped on request; raw files closed")
 
 
 if __name__ == "__main__":
