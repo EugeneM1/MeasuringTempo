@@ -27,6 +27,7 @@ to a cross-venue setting.
 | tempo/snapshot.py | daily one-row-per-market snapshot of the top markets by 24h volume on each venue (python -m tempo.snapshot) |
 | tempo/movers.py | biggest price moves between two daily snapshots (python -m tempo.movers) |
 | tempo/history.py | one market's price across every daily snapshot (python -m tempo.history QUERY) |
+| tempo/horizons.py | how long the markets in each snapshot had left until they close (python -m tempo.horizons) |
 | snapshots/ | the daily snapshot CSVs, committed automatically by .github/workflows/daily-snapshot.yml |
 | tests/ | pytest suite for everything testable offline |
 
@@ -112,6 +113,11 @@ tempo.coverage. Each snapshot keeps only the 200 busiest markets per venue,
 so many markets are recorded once and never again; this counts how many
 snapshots each market appears in (add --list N to name the markets that are
 in at least N).
+
+To see how far from closing the recorded markets are, run python -m
+tempo.horizons. It counts, per snapshot and venue, the rows that had under a
+day, 1-7 days, 7-30 days, and so on left until their close_time, which shows
+which "price N days before close" questions the history can answer so far.
 
 ## Status
 
