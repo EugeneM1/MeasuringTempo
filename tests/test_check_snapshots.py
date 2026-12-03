@@ -1,9 +1,15 @@
 """check_snapshots: a clean directory passes, and each kind of damage is named.
 Files are written with the real snapshot.write_csv, so the columns always match."""
 
+from datetime import datetime, timezone
+
 import pytest
 
 from tempo import check_snapshots, snapshot
+
+# "Now" for the tests that go through main(): a few hours after the newest
+# file they write, so the files do not look abandoned.
+SOON_AFTER = datetime(2026, 11, 29, 1, 0, tzinfo=timezone.utc)
 
 
 def row(venue="kalshi", market_id="KXONE-1", ts="2026-11-27T20:17:00+00:00", **changes):
@@ -37,7 +43,7 @@ def write_day(tmp_path, day, rows=None, hour=20):
 def test_clean_directory_passes(tmp_path, capsys):
     write_day(tmp_path, 27)
     write_day(tmp_path, 28)
-    check_snapshots.main(["--dir", str(tmp_path)])  # no SystemExit
+    check_snapshots.main(["--dir", str(tmp_path)], now=SOON_AFTER)  # no SystemExit
     out = capsys.readouterr().out
     assert "taken 2026-11-27 20:17 UTC, 1 kalshi + 1 polymarket" in out
     assert "2 file(s), no problems found" in out

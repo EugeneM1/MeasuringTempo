@@ -21,7 +21,9 @@ What counts as a problem:
 - a file whose name does not start with the UTC date of its snapshot_ts;
 - more than MAX_GAP_HOURS between one snapshot and the next. The gap is
   measured between run times, not calendar dates, because GitHub starts
-  scheduled jobs late and the run time drifts by hours from day to day.
+  scheduled jobs late and the run time drifts by hours from day to day;
+- a newest snapshot that is itself more than MAX_GAP_HOURS old: the files
+  that exist can all be fine while the daily job has quietly stopped.
 
 An empty bid or ask is NOT a problem: it means that side of the book was
 empty when the snapshot was taken.
@@ -31,7 +33,7 @@ import argparse
 import csv
 import sys
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .snapshot import COLUMNS
@@ -115,8 +117,33 @@ def check_gaps(taken: list[tuple[datetime, Path]]) -> list[str]:
     return problems
 
 
-def report(snapshot_dir: str | Path) -> tuple[str, int]:
-    """The full text report for a directory, and how many problems it lists."""
+def check_age(taken: list[tuple[datetime, Path]], now: datetime) -> list[str]:
+    """A problem if even the newest snapshot is too old: the job has stopped.
+
+    check_gaps only compares files with each other, so it has nothing to say
+    about the time since the last one. A scheduled run that GitHub drops, or
+    a job that fails every day, leaves nothing behind in snapshots/ to find.
+    """
+    if not taken:
+        return []
+    newest, path = max(taken)
+    if newest.tzinfo is None:
+        newest = newest.replace(tzinfo=timezone.utc)   # snapshot.py always writes UTC
+    hours = (now - newest).total_seconds() / 3600
+    if hours <= MAX_GAP_HOURS:
+        return []
+    return [
+        f"the newest snapshot ({path.name}) is {hours:.0f} hours old — the daily job may have "
+        f"stopped; look at the Actions tab, where it can also be started by hand"
+    ]
+
+
+def report(snapshot_dir: str | Path, now: datetime | None = None) -> tuple[str, int]:
+    """The full text report for a directory, and how many problems it lists.
+
+    now is the time to measure the newest snapshot's age against; without it
+    the age is not checked (the files are only compared with each other).
+    """
     paths = sorted(Path(snapshot_dir).glob("*/*.csv"))
     if not paths:
         return f"no snapshot files under {snapshot_dir}", 1
@@ -128,6 +155,8 @@ def report(snapshot_dir: str | Path) -> tuple[str, int]:
         if when is not None:
             taken.append((when, path))
     problems.extend(check_gaps(taken))
+    if now is not None:
+        problems.extend(check_age(taken, now))
     lines.append("")
     if problems:
         lines.append(f"{len(problems)} problem(s) in {len(paths)} file(s):")
@@ -137,11 +166,11 @@ def report(snapshot_dir: str | Path) -> tuple[str, int]:
     return "\n".join(lines), len(problems)
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None, now: datetime | None = None) -> None:
     parser = argparse.ArgumentParser(description="Check the daily snapshot CSVs for gaps and bad rows.")
     parser.add_argument("--dir", default="snapshots", help="snapshot directory (default: snapshots)")
     args = parser.parse_args(argv)
-    text, problem_count = report(args.dir)
+    text, problem_count = report(args.dir, now or datetime.now(timezone.utc))
     print(text)
     if problem_count:
         sys.exit(1)
