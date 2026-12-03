@@ -114,3 +114,74 @@ def test_polymarket_splits_arrays_skips_pongs_and_survives_bad_frames(monkeypatc
     lines = run_session(polymarket.run_once, tmp_path, "polymarket_ws")
     assert [l.get("event_type") for l in lines] == ["book", "book", None, "price_change"]
     assert lines[2]["unparsed_frame"] == "INVALID OPERATION"
+
+
+class PingedWebSocket(FakeWebSocket):
+    """Sends no frames and stays open until it has received `pings_wanted`
+    PINGs, then ends the session: with a clean close, or by raising `error`."""
+
+    def __init__(self, pings_wanted, error=None):
+        super().__init__([])
+        self.pings_wanted = pings_wanted
+        self.error = error
+        self.pinged_enough = asyncio.Event()
+
+    async def send(self, data):
+        await super().send(data)
+        if self.sent.count("PING") >= self.pings_wanted:
+            self.pinged_enough.set()
+
+    async def __anext__(self):
+        await self.pinged_enough.wait()
+        if self.error:
+            raise self.error
+        raise StopAsyncIteration
+
+
+def run_pinged_session(monkeypatch, tmp_path, ws):
+    """Run one Polymarket session on ws with a 1 ms ping interval. Returns the
+    number of PINGs sent by the time the session ended and the number sent
+    50 ms later, plus the exception the session raised (None for a clean close)."""
+    monkeypatch.setattr(polymarket.websockets, "connect", lambda url: ws)
+    monkeypatch.setattr(polymarket, "PING_INTERVAL_S", 0.001)
+
+    async def scenario():
+        raised = None
+        try:
+            # The timeout turns "no PING is ever sent" into a failed test
+            # instead of a test run that never finishes.
+            await asyncio.wait_for(polymarket.run_once(make_config(tmp_path), Recorder("polymarket_ws", tmp_path)), 5)
+        except RuntimeError as exc:
+            raised = exc
+        at_end = ws.sent.count("PING")
+        await asyncio.sleep(0.05)   # 50 ping intervals: a pinger left running would show here
+        return at_end, ws.sent.count("PING"), raised
+
+    return asyncio.run(scenario())
+
+
+def test_polymarket_sends_a_text_ping_again_and_again_while_the_session_is_open(monkeypatch, tmp_path):
+    # Polymarket drops a connection that does not send the text "PING" every
+    # 10 seconds, so a session with no keepalive would record ~10 s at a time.
+    ws = PingedWebSocket(pings_wanted=3)
+    at_end, _, raised = run_pinged_session(monkeypatch, tmp_path, ws)
+    assert raised is None and at_end >= 3
+    assert json.loads(ws.sent[0])["type"] == "market"          # subscribe goes first
+    assert set(ws.sent[1:]) == {"PING"}                        # then only pings
+    assert list(tmp_path.iterdir()) == []                      # a ping is not market data: nothing recorded
+
+
+def test_polymarket_stops_pinging_when_the_server_closes(monkeypatch, tmp_path):
+    ws = PingedWebSocket(pings_wanted=1)
+    at_end, later, raised = run_pinged_session(monkeypatch, tmp_path, ws)
+    assert raised is None
+    assert later == at_end
+
+
+def test_polymarket_stops_pinging_when_the_session_fails(monkeypatch, tmp_path):
+    # The error must reach the caller (the supervisor decides what happens
+    # next), and the pinger must not be left running on the dead connection.
+    ws = PingedWebSocket(pings_wanted=1, error=RuntimeError("connection lost"))
+    at_end, later, raised = run_pinged_session(monkeypatch, tmp_path, ws)
+    assert str(raised) == "connection lost"
+    assert later == at_end
