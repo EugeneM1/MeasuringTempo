@@ -181,6 +181,46 @@ def test_main_refuses_to_write_when_a_venue_is_empty(monkeypatch, tmp_path):
     assert not list(tmp_path.rglob("*.csv"))
 
 
+@pytest.mark.parametrize(
+    "renamed, message",
+    [
+        (("yes_bid_dollars", "yes_ask_dollars", "last_price_dollars"), "kalshi: none of the 2 rows has a price"),
+        (("volume_24h_fp",), "kalshi: none of the 2 rows has a volume_24h"),
+    ],
+)
+def test_main_refuses_to_write_when_a_venue_has_lost_a_column(monkeypatch, tmp_path, renamed, message):
+    # What a field rename on the venue's side looks like from here: every
+    # market still parses, and the renamed field is None on all of them.
+    market = {k: v for k, v in KALSHI_MARKET.items() if k not in renamed}
+    other = {**market, "ticker": "KXOTHER-1"}
+    monkeypatch.setattr(
+        snapshot, "fetch_kalshi", lambda ts: [snapshot.kalshi_row(market, ts), snapshot.kalshi_row(other, ts)]
+    )
+    monkeypatch.setattr(snapshot, "fetch_polymarket", lambda ts: [snapshot.polymarket_row(GAMMA_MARKET, ts)])
+    with pytest.raises(SystemExit, match=message):
+        snapshot.main(str(tmp_path))
+    assert not list(tmp_path.rglob("*.csv"))
+
+
+def test_one_market_without_a_price_does_not_stop_the_snapshot(monkeypatch, tmp_path):
+    # A market nobody has traded or quoted yet is normal; only a whole venue
+    # with nothing is a sign that something changed.
+    untraded = {
+        k: v
+        for k, v in {**KALSHI_MARKET, "ticker": "KXNEW-1"}.items()
+        if k not in ("yes_bid_dollars", "yes_ask_dollars", "last_price_dollars")
+    }
+    monkeypatch.setattr(
+        snapshot,
+        "fetch_kalshi",
+        lambda ts: [snapshot.kalshi_row(KALSHI_MARKET, ts), snapshot.kalshi_row(untraded, ts)],
+    )
+    monkeypatch.setattr(snapshot, "fetch_polymarket", lambda ts: [snapshot.polymarket_row(GAMMA_MARKET, ts)])
+    snapshot.main(str(tmp_path))
+    (path,) = tmp_path.glob("*/*.csv")
+    assert len(list(csv.DictReader(path.open()))) == 3
+
+
 def test_second_run_on_the_same_day_keeps_the_first_snapshot(monkeypatch, tmp_path):
     busier = {**KALSHI_MARKET, "last_price_dollars": "0.9000"}
     monkeypatch.setattr(snapshot, "fetch_polymarket", lambda ts: [snapshot.polymarket_row(GAMMA_MARKET, ts)])

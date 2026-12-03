@@ -14,8 +14,9 @@ Run from the repo root:
 
     python -m tempo.snapshot
 
-Fail-loud like the rest of the project: if either venue errors or returns
-nothing, the run exits non-zero and writes no file.
+Fail-loud like the rest of the project: if either venue errors, returns
+nothing, or returns markets with no price or no volume on any of them, the
+run exits non-zero and writes no file.
 """
 
 import csv
@@ -207,6 +208,22 @@ def fetch_kalshi(snapshot_ts: str, n: int = TOP_N) -> list[dict]:
     return top_by_volume(unique_markets(rows), n)
 
 
+def blank_columns(rows: list[dict]) -> list[str]:
+    """What a venue's rows are missing entirely: "price", "volume_24h", or both.
+
+    polymarket_row and kalshi_row read each number with market.get(), so a
+    field the venue has renamed comes back as None for every market without
+    any error. One market with no price is normal (nobody has traded it yet);
+    every market with no price means the field names above are out of date.
+    """
+    blank = []
+    if not any(r["yes_bid"] is not None or r["yes_ask"] is not None or r["last_price"] is not None for r in rows):
+        blank.append("price")
+    if not any(r["volume_24h"] is not None for r in rows):
+        blank.append("volume_24h")
+    return blank
+
+
 def write_csv(rows: list[dict], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as f:
@@ -223,6 +240,16 @@ def main(out_dir: str = "snapshots") -> None:
     polymarket = fetch_polymarket(snapshot_ts)
     if not kalshi or not polymarket:
         sys.exit(f"empty venue: kalshi={len(kalshi)} polymarket={len(polymarket)} rows — not writing")
+    for venue, rows in (("kalshi", kalshi), ("polymarket", polymarket)):
+        blank = blank_columns(rows)
+        if blank:
+            # Without volume the "top markets" ranking is arbitrary, and
+            # without prices the rows record nothing. A file like that would
+            # be committed as if the day had been captured.
+            sys.exit(
+                f"{venue}: none of the {len(rows)} rows has a {' or a '.join(blank)} — "
+                f"the venue has probably renamed a field; not writing"
+            )
 
     path = Path(out_dir) / f"{now:%Y}" / f"{now:%Y-%m-%d}.csv"
     if path.exists():
