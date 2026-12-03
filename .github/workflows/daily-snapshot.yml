@@ -2,10 +2,18 @@ name: Daily market snapshot
 
 # Records the top markets by 24h volume on Kalshi and Polymarket once a day
 # and commits the CSV to snapshots/. See tempo/snapshot.py.
+#
+# GitHub starts scheduled jobs late and sometimes not at all (the single
+# 20:17 run started between 5 and 20 hours late in its first week). So the
+# job has four start times a day, and the "Is a snapshot due?" step skips
+# the ones that come less than 20 hours after the newest snapshot. The
+# result is still about one snapshot a day. See tempo/snapshot_due.py.
 
 on:
   schedule:
-    - cron: "17 20 * * *"   # 20:17 UTC = 12:17pm Pacific (1:17pm in summer)
+    # 20:17 UTC = 12:17pm Pacific (1:17pm in summer); the other three are
+    # second chances in case that one is late or dropped.
+    - cron: "17 2,8,14,20 * * *"
   workflow_dispatch:          # lets you run it by hand from the Actions tab
 
 permissions:
@@ -29,7 +37,16 @@ jobs:
       - name: Install dependencies
         run: pip install httpx==0.28.1
 
+      - name: Is a snapshot due?
+        id: due
+        # If this step itself breaks, carry on and take the snapshot: an
+        # extra file is cheap, a skipped day cannot be fetched again.
+        continue-on-error: true
+        run: python -m tempo.snapshot_due >> "$GITHUB_OUTPUT"
+
       - name: Take snapshot
+        # A run started by hand from the Actions tab always takes one.
+        if: github.event_name == 'workflow_dispatch' || steps.due.outputs.due != 'false'
         run: python -m tempo.snapshot
 
       - name: Commit and push

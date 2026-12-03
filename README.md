@@ -94,10 +94,14 @@ What it expects, and what to know before relying on it:
 
 ## Daily snapshot
 
-A GitHub Actions job runs once a day (20:17 UTC), records the 200 most-traded
-open markets on each venue, and commits snapshots/YYYY/YYYY-MM-DD.csv (named
-for the UTC date the run started; a second run on the same date is kept
-alongside as YYYY-MM-DD_HHMMSS.csv instead of replacing the first). Prices
+A GitHub Actions job records the 200 most-traded open markets on each venue
+about once a day and commits snapshots/YYYY/YYYY-MM-DD.csv (named for the
+UTC date the run started; a second run on the same date is kept alongside as
+YYYY-MM-DD_HHMMSS.csv instead of replacing the first). GitHub starts
+scheduled jobs late and sometimes drops one, so the job has four start times
+a day (02:17, 08:17, 14:17 and 20:17 UTC) and skips any that come less than
+20 hours after the newest snapshot (python -m tempo.snapshot_due makes that
+decision). A run started by hand from the Actions tab always takes one. Prices
 are dollars per $1 payout. volume_24h is contracts on Kalshi and USD on
 Polymarket, so compare it within a venue, not across. This is the price
 history the calibration question needs: what the market said before each
