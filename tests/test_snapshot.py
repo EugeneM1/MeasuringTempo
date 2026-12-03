@@ -121,7 +121,6 @@ def test_fetch_kalshi_says_how_much_of_the_venue_it_read(monkeypatch, capsys):
     assert "kalshi: read 3 open events on 2 page(s); 2 active markets to rank" in capsys.readouterr().out
 
 
-
 def test_fetch_polymarket_pages_until_empty(monkeypatch):
     def fake(url, params):
         return [GAMMA_MARKET] if params["offset"] == 0 else []
