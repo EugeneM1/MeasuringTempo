@@ -72,6 +72,28 @@ def test_empty_watchlist_exits_with_a_clear_message(monkeypatch, tmp_path, start
     assert started == []
 
 
+def test_config_problem_exits_with_one_line_not_a_traceback(monkeypatch, tmp_path, started):
+    # The real config.load(), pointed at a folder with no .env values and no
+    # watchlist: whatever it complains about must reach the user as a
+    # SystemExit message (printed as one line), not as a ValueError traceback.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(collector.config_mod, "load_dotenv", lambda: None)  # ignore any real .env
+    with pytest.raises(SystemExit, match="cannot start the collector: watchlist file watchlist.json not found"):
+        asyncio.run(collector.run(once=True))
+    assert started == []
+
+
+def test_missing_secret_is_reported_the_same_way(monkeypatch, tmp_path, started):
+    (tmp_path / "watchlist.json").write_text('{"kalshi_tickers": ["KXONE-1"], "polymarket_tokens": []}')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(collector.config_mod, "load_dotenv", lambda: None)
+    monkeypatch.delenv("KALSHI_KEY_ID", raising=False)
+    monkeypatch.setenv("KALSHI_KEY_PATH", "/keys/k.pem")
+    with pytest.raises(SystemExit, match="cannot start the collector: KALSHI_KEY_ID is not set"):
+        asyncio.run(collector.run(once=True))
+    assert started == []
+
+
 def bad_key_paths(tmp_path):
     not_pem = tmp_path / "not-a-key.pem"
     not_pem.write_text("this is not a PEM file")
