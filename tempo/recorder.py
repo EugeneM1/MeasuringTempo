@@ -60,6 +60,11 @@ class Recorder:
         {"unparsed_frame": "<the text>"}, with a warning in the log. A frame
         we cannot parse is exactly the one we will want to look at later, and
         it must not end the session for every other market.
+
+        A message that already has a field called recv_ts is wrapped the same
+        way. write() refuses such a message (our timestamp must never be
+        confused with one of the venue's), and letting that error out of here
+        would end the session before the frame was on disk.
         """
         if isinstance(frame, bytes):
             frame = frame.decode("utf-8", errors="replace")
@@ -70,6 +75,9 @@ class Recorder:
         items = payload if isinstance(payload, list) else [payload]
         if not all(isinstance(item, dict) for item in items):
             log.warning("%s: frame is not a JSON object, recorded as-is: %.200s", self.stream, frame)
+            items = [{"unparsed_frame": frame}]
+        elif any("recv_ts" in item for item in items):
+            log.warning("%s: message already has a recv_ts field, recorded as-is: %.200s", self.stream, frame)
             items = [{"unparsed_frame": frame}]
         for item in items:
             self.write(item)
