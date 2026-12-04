@@ -17,12 +17,19 @@ jobs:
   pytest:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false        # if one version fails, still show the other
+      matrix:
+        # 3.11 is the oldest version the README says works; 3.12 is what
+        # the Docker image and the daily snapshot job run.
+        python-version: ["3.11", "3.12"]
+    name: pytest (Python ${{ matrix.python-version }})
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
           cache: pip
 
       - name: Install dependencies
