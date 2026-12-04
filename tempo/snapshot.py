@@ -172,10 +172,23 @@ def fetch_polymarket(snapshot_ts: str, n: int = TOP_N) -> list[dict]:
         )
         if not page:
             break
+        already = len(rows)
         rows.extend(polymarket_row(m, snapshot_ts) for m in page if m.get("conditionId"))
         # Deduplicate before the loop checks len(rows): a repeat must not
         # count toward n, or the snapshot would end up short.
         rows = unique_markets(rows)
+        if len(rows) == already:
+            # A full page with nothing new on it. This loop only ends when it
+            # has n markets or an empty page, so if Gamma ever ignored
+            # "offset" and kept sending the same page, it would request it
+            # again and again until the Actions job timed out, and no file
+            # would be written. Keep what we have and say so instead.
+            print(
+                f"warning: polymarket page at offset {offset} had no new markets; "
+                f"stopping with {len(rows)} of the {n} wanted",
+                file=sys.stderr,
+            )
+            break
         offset += POLYMARKET_PAGE
     return top_by_volume(rows, n)
 
