@@ -1,0 +1,43 @@
+name: Snapshot health
+
+# Runs tempo/check_snapshots.py over everything in snapshots/ each time the
+# daily snapshot job finishes, so a damaged file or a gap in the history
+# shows up as a red X in the Actions tab (and a notification email) the same
+# day, instead of when somebody remembers to run the check by hand.
+#
+# Why a separate workflow and not a push trigger: the daily job pushes its
+# commit with the built-in GITHUB_TOKEN, and GitHub does not start "on: push"
+# workflows for commits pushed that way. "workflow_run" starts this one when
+# the named workflow completes, whether it succeeded or failed.
+#
+# Read-only: it never writes to the repo.
+
+on:
+  workflow_run:
+    workflows: ["Daily market snapshot"]   # must match the name: line in daily-snapshot.yml
+    types: [completed]
+  workflow_dispatch:          # lets you run it by hand from the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # For a workflow_run event this checks out the newest commit on main,
+      # which by now includes the snapshot the daily job just pushed.
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # check_snapshots imports the column list from tempo/snapshot.py,
+      # which imports httpx, so the same packages are needed here.
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Check every snapshot file
+        run: python -m tempo.check_snapshots
