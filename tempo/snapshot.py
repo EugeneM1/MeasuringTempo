@@ -34,8 +34,14 @@ KALSHI_BASE = "https://api.elections.kalshi.com/trade-api/v2"
 TOP_N = 200                # rows kept per venue
 POLYMARKET_PAGE = 100      # Gamma page size
 KALSHI_PAGE = 200          # Kalshi events page size (API maximum)
-KALSHI_MAX_PAGES = 40      # safety cap: Kalshi cannot sort by volume server-side,
-                           # so we page through open events and rank locally
+KALSHI_MAX_PAGES = 500     # safety cap: Kalshi cannot sort by volume server-side,
+                           # so we page through open events and rank locally.
+                           # It was 40 (8,000 events) and every run hit it, so
+                           # the ranking only ever saw part of the venue. 40
+                           # pages took about 10 seconds in Actions, so 500 is
+                           # a couple of minutes at most, inside the job's
+                           # 15-minute limit. fetch_kalshi prints how many
+                           # pages it really needed: check that after a run.
 TIMEOUT_S = 30
 RETRIES = 3
 
@@ -184,11 +190,14 @@ def fetch_kalshi(snapshot_ts: str, n: int = TOP_N) -> list[dict]:
     """Top-n open Kalshi markets, ranked locally after paging through events."""
     rows: list[dict] = []
     cursor = None
+    pages = events = 0
     for _ in range(KALSHI_MAX_PAGES):
         params = {"status": "open", "limit": KALSHI_PAGE, "with_nested_markets": "true"}
         if cursor:
             params["cursor"] = cursor
         data = get_json(f"{KALSHI_BASE}/events", params)
+        pages += 1
+        events += len(data.get("events", []))
         for event in data.get("events", []):
             for market in event.get("markets") or []:
                 if market.get("status") == "active":
@@ -205,7 +214,11 @@ def fetch_kalshi(snapshot_ts: str, n: int = TOP_N) -> list[dict]:
             f"with more events left; top-{n} ranking may be incomplete",
             file=sys.stderr,
         )
-    return top_by_volume(unique_markets(rows), n)
+    rows = unique_markets(rows)
+    # How much of the venue the ranking was chosen from. A page count equal
+    # to KALSHI_MAX_PAGES means the cap needs raising again.
+    print(f"kalshi: read {events} open events on {pages} page(s); {len(rows)} active markets to rank")
+    return top_by_volume(rows, n)
 
 
 def blank_columns(rows: list[dict]) -> list[str]:
