@@ -41,12 +41,25 @@ def test_watchlist_ids_must_be_lists_of_strings(tmp_path, monkeypatch, bad):
 
 def test_missing_secret_names_the_variable(tmp_path, monkeypatch):
     wl = tmp_path / "watchlist.json"
-    wl.write_text(json.dumps({"kalshi_tickers": [], "polymarket_tokens": []}))
+    wl.write_text(json.dumps({"kalshi_tickers": ["T1"], "polymarket_tokens": []}))
     monkeypatch.setattr(config_mod, "load_dotenv", lambda: None)  # ignore any real .env
     monkeypatch.setenv("KALSHI_KEY_ID", "kid")
     monkeypatch.delenv("KALSHI_KEY_PATH", raising=False)
     with pytest.raises(ValueError, match="KALSHI_KEY_PATH"):
         config_mod.load(wl)
+
+
+def test_polymarket_only_watchlist_needs_no_kalshi_key(tmp_path, monkeypatch):
+    # Polymarket's feed is public. Someone without a Kalshi account (or
+    # before the key is set up) can still record Polymarket.
+    wl = tmp_path / "watchlist.json"
+    wl.write_text(json.dumps({"kalshi_tickers": [], "polymarket_tokens": ["123"]}))
+    monkeypatch.setattr(config_mod, "load_dotenv", lambda: None)  # ignore any real .env
+    monkeypatch.delenv("KALSHI_KEY_ID", raising=False)
+    monkeypatch.delenv("KALSHI_KEY_PATH", raising=False)
+    cfg = config_mod.load(wl)
+    assert cfg.polymarket_tokens == ["123"]
+    assert (cfg.kalshi_key_id, cfg.kalshi_key_path) == ("", "")
 
 
 def test_comment_keys_are_ignored(tmp_path, monkeypatch):
