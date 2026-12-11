@@ -60,7 +60,7 @@ def run_session(run_once, tmp_path, stream):
 def fake_kalshi(monkeypatch, frames):
     ws = FakeWebSocket(frames)
 
-    async def connect(url, additional_headers=None):
+    async def connect(url, additional_headers=None, max_size=None):
         return ws
 
     monkeypatch.setattr(kalshi.websockets, "connect", connect)
@@ -70,7 +70,7 @@ def fake_kalshi(monkeypatch, frames):
 
 def fake_polymarket(monkeypatch, frames):
     ws = FakeWebSocket(frames)
-    monkeypatch.setattr(polymarket.websockets, "connect", lambda url: ws)
+    monkeypatch.setattr(polymarket.websockets, "connect", lambda url, max_size=None: ws)
     return ws
 
 
@@ -142,7 +142,7 @@ def run_pinged_session(monkeypatch, tmp_path, ws):
     """Run one Polymarket session on ws with a 1 ms ping interval. Returns the
     number of PINGs sent by the time the session ended and the number sent
     50 ms later, plus the exception the session raised (None for a clean close)."""
-    monkeypatch.setattr(polymarket.websockets, "connect", lambda url: ws)
+    monkeypatch.setattr(polymarket.websockets, "connect", lambda url, max_size=None: ws)
     monkeypatch.setattr(polymarket, "PING_INTERVAL_S", 0.001)
 
     async def scenario():

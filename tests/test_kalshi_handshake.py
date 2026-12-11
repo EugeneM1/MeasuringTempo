@@ -70,7 +70,7 @@ def test_handshake_sends_headers_signed_for_the_websocket_path(monkeypatch, tmp_
     private_key, key_path = key
     seen = {}
 
-    async def connect(url, additional_headers=None):
+    async def connect(url, additional_headers=None, max_size=None):
         seen["url"] = url
         seen["headers"] = additional_headers
         return ClosedAtOnce()
@@ -93,7 +93,7 @@ def test_rejected_handshake_raises_with_status_and_body(monkeypatch, tmp_path, k
     _, key_path = key
     body = b'{"error":{"code":"authentication_error","message":"invalid signature"}}'
 
-    async def connect(url, additional_headers=None):
+    async def connect(url, additional_headers=None, max_size=None):
         raise InvalidStatus(Response(401, "Unauthorized", Headers(), body))
 
     monkeypatch.setattr(kalshi.websockets, "connect", connect)
@@ -110,7 +110,7 @@ def test_rejected_handshake_raises_with_status_and_body(monkeypatch, tmp_path, k
 def test_rejected_handshake_with_a_body_that_is_not_text_still_reports(monkeypatch, tmp_path, key):
     _, key_path = key
 
-    async def connect(url, additional_headers=None):
+    async def connect(url, additional_headers=None, max_size=None):
         raise InvalidStatus(Response(503, "Service Unavailable", Headers(), b"\xff\xfe gateway"))
 
     monkeypatch.setattr(kalshi.websockets, "connect", connect)

@@ -26,6 +26,10 @@ from .signing import auth_headers
 WS_HOST = "external-api-ws.kalshi.com"
 WS_PATH = "/trade-api/ws/v2"
 WS_URL = f"wss://{WS_HOST}{WS_PATH}"
+# The largest single frame we accept; the library's default is 1 MiB and a
+# bigger frame ends the session unrecorded. See polymarket.MAX_FRAME_BYTES
+# for the full reasoning; the two venues use the same limit.
+MAX_FRAME_BYTES = 16 * 1024 * 1024
 
 log = logging.getLogger("tempo.kalshi")
 
@@ -36,7 +40,7 @@ async def run_once(config: Config, recorder: Recorder) -> None:
         config.kalshi_key_id, config.kalshi_key_path, int(time.time() * 1000), "GET", WS_PATH
     )
     try:
-        ws_cm = await websockets.connect(WS_URL, additional_headers=headers)
+        ws_cm = await websockets.connect(WS_URL, additional_headers=headers, max_size=MAX_FRAME_BYTES)
     except websockets.exceptions.InvalidStatus as exc:
         resp = exc.response
         raise RuntimeError(
