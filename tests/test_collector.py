@@ -161,3 +161,40 @@ def test_once_a_failing_stream_ends_the_run_and_every_file_is_closed(monkeypatch
     files = sorted(tmp_path.glob("*.jsonl"))
     assert [path.name.split("_ws_")[0] for path in files] == ["kalshi", "polymarket"]
     assert all(len(path.read_text().splitlines()) == 1 for path in files)
+
+
+def test_raw_dir_that_is_really_a_file_stops_startup_before_any_stream(monkeypatch, tmp_path, started):
+    # TEMPO_RAW_DIR pointing at a file: no folder can be made there. Without
+    # the startup check this only fails when the first message arrives.
+    not_a_dir = tmp_path / "raw"
+    not_a_dir.write_text("oops")
+    cfg = make_config(tmp_path, polymarket=["123"])
+    cfg = Config(**{**cfg.__dict__, "raw_dir": not_a_dir})
+    monkeypatch.setattr(collector.config_mod, "load", lambda: cfg)
+    with pytest.raises(SystemExit, match="cannot write raw data to .*raw \\(TEMPO_RAW_DIR\\)"):
+        asyncio.run(collector.run(once=True))
+    assert started == []
+
+
+def test_raw_dir_that_cannot_be_written_stops_startup(monkeypatch, tmp_path, started):
+    # A folder that exists but refuses new files (owned by someone else, or a
+    # read-only mount). Simulated, because the tests may run as root, and
+    # root is allowed to write anywhere.
+    def refuse(*args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(collector.tempfile, "TemporaryFile", refuse)
+    monkeypatch.setattr(collector.config_mod, "load", lambda: make_config(tmp_path, polymarket=["123"]))
+    with pytest.raises(SystemExit, match="Permission denied"):
+        asyncio.run(collector.run(once=True))
+    assert started == []
+
+
+def test_missing_raw_dir_is_created_and_the_check_leaves_no_file_behind(monkeypatch, tmp_path, started):
+    raw_dir = tmp_path / "data" / "raw"
+    cfg = make_config(tmp_path, polymarket=["123"])
+    cfg = Config(**{**cfg.__dict__, "raw_dir": raw_dir})
+    monkeypatch.setattr(collector.config_mod, "load", lambda: cfg)
+    asyncio.run(collector.run(once=True))
+    assert started == ["polymarket_ws"]
+    assert raw_dir.is_dir() and list(raw_dir.iterdir()) == []
