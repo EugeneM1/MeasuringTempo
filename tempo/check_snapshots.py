@@ -18,6 +18,8 @@ What counts as a problem:
   snapshot_ts in a file (a file should be one run);
 - a venue with no rows, or the same market listed twice for a venue;
 - a number that does not parse, a price outside 0..1, or a bid above the ask;
+- a line with too few or too many values (for example a file cut short
+  half-way through a row);
 - a file whose name does not start with the UTC date of its snapshot_ts;
 - more than MAX_GAP_HOURS between one snapshot and the next. The gap is
   measured between run times, not calendar dates, because GitHub starts
@@ -85,12 +87,24 @@ def check_file(path: Path) -> tuple[datetime | None, str, list[str]]:
     with path.open(newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         header = reader.fieldnames
-        rows = list(reader)
+        rows, damaged = [], []
+        for row in reader:
+            # csv.DictReader does not complain about a line with too few or
+            # too many values: it fills the missing columns with None, or
+            # collects the extras under the key None. Such a row (a write
+            # that was cut short, a bad merge) cannot be checked column by
+            # column, so it is reported by line number and set aside.
+            if None in row or None in row.values():
+                extras = row.pop(None, [])
+                found = sum(value is not None for value in row.values()) + len(extras)
+                damaged.append(f"line {reader.line_num}: has {found} values, expected {len(COLUMNS)}")
+            else:
+                rows.append(row)
     if header != COLUMNS:
         return None, "unreadable", [f"header is {header}, expected {COLUMNS}"]
     if not rows:
-        return None, "empty", ["no rows"]
-    problems = check_rows(rows)
+        return None, ("unreadable" if damaged else "empty"), damaged or ["no rows"]
+    problems = damaged + check_rows(rows)
     try:
         taken = datetime.fromisoformat(rows[0]["snapshot_ts"])
     except ValueError:

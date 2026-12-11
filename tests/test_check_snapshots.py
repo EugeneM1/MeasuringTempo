@@ -97,6 +97,35 @@ def test_wrong_header_is_reported_without_reading_further(tmp_path):
     assert count == 1 and "header is ['venue', 'market_id']" in text
 
 
+def test_row_cut_short_is_reported_by_line_not_a_crash(tmp_path):
+    # What a write interrupted half-way through a row leaves behind. The
+    # checker used to stop with a TypeError here, on exactly the kind of
+    # damage it exists to find.
+    path = write_day(tmp_path, 27)
+    path.write_text(path.read_text() + "2026-11-27T20:17:00+00:00,polymarket,0xcut,slug,Title,Yes,0.4")
+    text, count = check_snapshots.report(tmp_path)
+    assert count == 1 and "line 4: has 7 values, expected 12" in text
+    # The intact rows are still checked and summarised.
+    assert "1 kalshi + 1 polymarket" in text
+
+
+def test_row_with_extra_values_is_reported(tmp_path):
+    path = write_day(tmp_path, 27)
+    path.write_text(path.read_text().rstrip("\n") + ",extra,more\n")
+    text, count = check_snapshots.report(tmp_path)
+    # The damaged polymarket row is set aside, so the venue has no rows left.
+    assert count == 2
+    assert "line 3: has 14 values, expected 12" in text and "no polymarket rows" in text
+
+
+def test_file_with_only_damaged_rows_is_unreadable(tmp_path):
+    path = tmp_path / "2026" / "2026-11-27.csv"
+    path.parent.mkdir(parents=True)
+    path.write_text(",".join(snapshot.COLUMNS) + "\n2026-11-27T20:17:00+00:00,kalshi\n")
+    text, count = check_snapshots.report(tmp_path)
+    assert count == 1 and "unreadable" in text and "line 2: has 2 values, expected 12" in text
+
+
 def test_file_named_for_a_different_date_is_reported(tmp_path):
     path = write_day(tmp_path, 27)
     path.rename(path.with_name("2026-11-26.csv"))
