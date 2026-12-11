@@ -168,6 +168,33 @@ def test_fetch_polymarket_repeats_do_not_count_toward_n(monkeypatch):
     assert [r["market_id"] for r in snapshot.fetch_polymarket(TS, n=3)] == ["0xa", "0xb", "0xc"]
 
 
+def test_fetch_polymarket_stops_when_a_page_brings_nothing_new(monkeypatch, capsys):
+    # A server that ignores "offset" sends the first page for every request.
+    # Without a stop this loop never ends: it never reaches n and never sees
+    # an empty page.
+    calls = []
+
+    def same_page_every_time(url, params):
+        calls.append(params["offset"])
+        if len(calls) > 5:
+            raise AssertionError("fetch_polymarket kept asking for pages with nothing new")
+        return [GAMMA_MARKET]
+
+    monkeypatch.setattr(snapshot, "get_json", same_page_every_time)
+    rows = snapshot.fetch_polymarket(TS)
+    assert [r["market_id"] for r in rows] == ["0xecbfaf9f"]
+    assert calls == [0, 100]
+    assert "offset 100 had no new markets; stopping with 1 of the 200 wanted" in capsys.readouterr().err
+
+
+def test_fetch_polymarket_is_quiet_when_the_listing_ends(monkeypatch, capsys):
+    monkeypatch.setattr(
+        snapshot, "get_json", lambda url, params: [GAMMA_MARKET] if params["offset"] == 0 else []
+    )
+    snapshot.fetch_polymarket(TS)
+    assert capsys.readouterr().err == ""
+
+
 def test_fetch_kalshi_drops_a_market_listed_twice(monkeypatch):
     pages = {
         None: {"events": [{"markets": [KALSHI_MARKET]}], "cursor": "page2"},
