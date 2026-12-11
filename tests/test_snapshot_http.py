@@ -24,8 +24,10 @@ def http(monkeypatch):
             item = self.queue.pop(0)
             if isinstance(item, Exception):
                 raise item
-            status, body = item
-            return httpx.Response(status, content=body, request=httpx.Request("GET", url))
+            status, body, *headers = item
+            return httpx.Response(
+                status, content=body, headers=dict(headers), request=httpx.Request("GET", url)
+            )
 
     fake = Fake()
     monkeypatch.setattr(snapshot.httpx, "get", fake.get)
@@ -64,3 +66,37 @@ def test_client_errors_fail_at_once(http, status):
     with pytest.raises(httpx.HTTPStatusError):
         snapshot.get_json(URL, {})
     assert http.calls == 1 and http.sleeps == []
+
+
+def test_waits_as_long_as_the_server_asks_when_rate_limited(http):
+    # 429 = "you are sending too many requests". Retry-After: 20 means "stay
+    # away for 20 seconds"; the usual 5 s wait would be refused again.
+    http.queue = [(429, b"slow down", ("Retry-After", "20")), (200, b"[1]")]
+    assert snapshot.get_json(URL, {}) == [1]
+    assert http.sleeps == [20]
+
+
+def test_a_short_retry_after_does_not_shorten_the_normal_wait(http):
+    http.queue = [(503, b"busy", ("Retry-After", "1")), (503, b"busy", ("Retry-After", "0")), (200, b"[1]")]
+    assert snapshot.get_json(URL, {}) == [1]
+    assert http.sleeps == [5, 10]
+
+
+def test_a_very_long_retry_after_is_capped(http):
+    # The job has 15 minutes in total; a server asking for an hour must not
+    # make it sit there until GitHub kills it.
+    http.queue = [(429, b"slow down", ("Retry-After", "3600")), (200, b"[1]")]
+    assert snapshot.get_json(URL, {}) == [1]
+    assert http.sleeps == [snapshot.MAX_RETRY_WAIT_S]
+
+
+@pytest.mark.parametrize("value", ["Wed, 09 Dec 2026 07:28:00 GMT", "soon", "-5", "nan", ""])
+def test_a_retry_after_that_is_not_a_number_of_seconds_gets_the_normal_wait(http, value):
+    http.queue = [(429, b"slow down", ("Retry-After", value)), (200, b"[1]")]
+    assert snapshot.get_json(URL, {}) == [1]
+    assert http.sleeps == [5]
+
+
+def test_retry_after_is_only_read_from_an_http_error_response(http):
+    # A timeout has no response to read a header from.
+    assert snapshot.retry_wait(httpx.ConnectTimeout("timed out"), 2) == 10

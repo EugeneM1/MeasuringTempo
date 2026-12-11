@@ -44,6 +44,7 @@ KALSHI_MAX_PAGES = 500     # safety cap: Kalshi cannot sort by volume server-sid
                            # pages it really needed: check that after a run.
 TIMEOUT_S = 30
 RETRIES = 3
+MAX_RETRY_WAIT_S = 60      # longest single wait between attempts, whatever the server asks for
 
 COLUMNS = [
     "snapshot_ts",   # UTC time this run started
@@ -76,6 +77,30 @@ def worth_retrying(exc: Exception) -> bool:
     return True
 
 
+def retry_wait(exc: Exception, attempt: int) -> float:
+    """Seconds to wait before sending the request again.
+
+    Normally 5 seconds times the attempt number. A server that is rate
+    limiting us (429) or overloaded (503) can say how long to stay away in a
+    Retry-After header; coming back sooner than that just earns the same
+    refusal and uses up one of the few attempts. So when the header gives a
+    number of seconds, wait that long, but never less than the normal wait
+    and never more than MAX_RETRY_WAIT_S (the job has a 15-minute limit).
+    The header can also hold a date instead of a number; that form is not
+    read here and gets the normal wait.
+    """
+    normal = 5 * attempt
+    if not isinstance(exc, httpx.HTTPStatusError):
+        return normal
+    try:
+        asked = float(exc.response.headers.get("Retry-After", ""))
+    except ValueError:
+        return normal
+    if not asked >= 0:      # also turns away "nan"
+        return normal
+    return min(max(asked, normal), MAX_RETRY_WAIT_S)
+
+
 def get_json(url: str, params: dict) -> object:
     """GET with a few retries; raises on the final failure, or at once on an
     error that retrying cannot fix (see worth_retrying)."""
@@ -87,7 +112,7 @@ def get_json(url: str, params: dict) -> object:
         except (httpx.HTTPError, json.JSONDecodeError) as exc:
             if attempt == RETRIES or not worth_retrying(exc):
                 raise
-            time.sleep(5 * attempt)
+            time.sleep(retry_wait(exc, attempt))
 
 
 def to_float(value) -> float | None:
