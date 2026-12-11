@@ -110,7 +110,9 @@ event resolved.
 
 To check that the files collected so far are intact (no missed day, no
 damaged rows), run python -m tempo.check_snapshots. It only reads snapshots/
-and exits non-zero if it finds a problem.
+and exits non-zero if it finds a problem. The same check runs on GitHub
+after every daily snapshot job (.github/workflows/snapshot-health.yml), so
+a problem shows up as a failed run in the Actions tab.
 
 To see how much day-by-day history is building up, run python -m
 tempo.coverage. Each snapshot keeps only the 200 busiest markets per venue,
