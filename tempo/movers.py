@@ -16,6 +16,9 @@ Things to know before trusting a number here:
   at most MAX_SPREAD; otherwise the last traded price. The midpoint of a
   0.01 / 0.99 book is 0.50 and means nothing, so wide books fall back to the
   last trade.
+- The second line of the output says when each snapshot was taken and how
+  many hours apart they are. "The two latest" are usually about a day apart
+  but not always: the daily job runs late on some days and misses others.
 - Only markets present in BOTH files are compared. Each snapshot keeps the
   top 200 per venue by 24h volume, so a market can drop out simply because
   it got quiet. The summary line says how many matched.
@@ -98,10 +101,36 @@ def latest_two(snapshot_dir: str | Path) -> tuple[Path, Path]:
     return stamped[-2][1], stamped[-1][1]
 
 
+def time_between(old_rows: list[dict], new_rows: list[dict]) -> str | None:
+    """One line saying when the two snapshots were taken and how far apart.
+
+    A move over 24 hours and the same move over 54 hours are different
+    facts, and the file names do not tell them apart: the daily job starts
+    hours late on some days and misses others. Returns None when either
+    file has no readable snapshot_ts.
+    """
+    try:
+        older = datetime.fromisoformat(old_rows[0]["snapshot_ts"])
+        newer = datetime.fromisoformat(new_rows[0]["snapshot_ts"])
+        hours = (newer - older).total_seconds() / 3600
+    except (IndexError, KeyError, ValueError, TypeError):
+        return None
+    line = f"taken {older:%Y-%m-%d %H:%M} and {newer:%Y-%m-%d %H:%M} UTC, {abs(hours):.1f} hours apart"
+    if hours < 0:
+        line += (
+            "\nNOTE: the first file is the NEWER one, so every change below runs backwards in time"
+            " (give the older file first)"
+        )
+    return line
+
+
 def report(old_path: Path, new_path: Path, n: int) -> str:
     old_rows, new_rows = load_snapshot(old_path), load_snapshot(new_path)
     moved = movers(old_rows, new_rows)
     lines = [f"{old_path}  ->  {new_path}"]
+    between = time_between(old_rows, new_rows)
+    if between:
+        lines.append(between)
     for venue in sorted({r["venue"] for r in new_rows}):
         rows = [m for m in moved if m["venue"] == venue]
         total = sum(1 for r in new_rows if r["venue"] == venue)

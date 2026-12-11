@@ -97,3 +97,33 @@ def test_command_line_prints_the_biggest_moves(tmp_path, capsys):
     assert "kalshi: 2 of 2 markets are in both snapshots" in out
     assert "+0.250* 0.500 -> 0.750  Title of M1 [Yes]" in out
     assert "Title of M2" not in out  # -n 1 keeps only the biggest move
+
+
+def test_report_says_when_the_snapshots_were_taken_and_how_far_apart(tmp_path):
+    old = write(tmp_path, "2026-11-27.csv", [row("M1", DAY1, last=0.50)])
+    new = write(tmp_path, "2026-11-28.csv", [row("M1", DAY2, last=0.60)])
+    lines = movers.report(old, new, 10).splitlines()
+    # 00:07:02 on the 27th to 02:43:58 on the 28th is 26 h 37 min.
+    assert lines[1] == "taken 2026-11-27 00:07 and 2026-11-28 02:43 UTC, 26.6 hours apart"
+    assert "NOTE" not in "\n".join(lines)
+
+
+def test_report_points_out_files_given_newest_first(tmp_path):
+    # With the files swapped every sign is reversed (+0.100 becomes -0.100)
+    # and nothing else in the output would give it away.
+    old = write(tmp_path, "2026-11-27.csv", [row("M1", DAY1, last=0.50)])
+    new = write(tmp_path, "2026-11-28.csv", [row("M1", DAY2, last=0.60)])
+    text = movers.report(new, old, 10)
+    assert "26.6 hours apart" in text
+    assert "NOTE: the first file is the NEWER one" in text
+    assert "-0.100" in text
+
+
+def test_time_between_is_left_out_when_a_file_has_no_readable_time(tmp_path):
+    assert movers.time_between([], [row("M1", DAY2)]) is None
+    assert movers.time_between([row("M1", "yesterday")], [row("M1", DAY2)]) is None
+    # One time with a UTC offset and one without cannot be subtracted.
+    assert movers.time_between([row("M1", "2026-11-27T00:07:02")], [row("M1", DAY2)]) is None
+    empty = write(tmp_path, "empty.csv", [])
+    new = write(tmp_path, "2026-11-28.csv", [row("M1", DAY2, last=0.60)])
+    assert movers.report(empty, new, 10).splitlines()[1] == ""
