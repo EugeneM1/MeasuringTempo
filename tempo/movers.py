@@ -26,6 +26,11 @@ Things to know before trusting a number here:
   (for example a game already under way or waiting to be settled). Its move
   may be the result coming in, not a forecast changing — keep that apart
   when thinking about calibration.
+- A book with one side empty is read as a bid of 0 or an ask of 1. YES on
+  offer at 0.001 with no bid is a market priced at about zero (usually one
+  that is already decided), whatever its last trade was: in the snapshots
+  such rows show last trades as high as 0.47, left over from before the
+  result was known. With both sides empty there is only the last trade.
 """
 
 import argparse
@@ -50,8 +55,15 @@ def load_snapshot(path: str | Path) -> list[dict]:
 def price(row: dict) -> float | None:
     """Best single estimate of the YES probability in one row (see module docstring)."""
     bid, ask = row["yes_bid"], row["yes_ask"]
-    if bid is not None and ask is not None and ask - bid <= MAX_SPREAD:
-        return (bid + ask) / 2
+    if bid is None and ask is None:
+        return row["last_price"]
+    # One side empty: nobody is bidding (so the price can be anything down
+    # to 0) or nobody is offering (anything up to 1). The side that IS there
+    # still limits the price, so use the edge of the range for the other.
+    low = 0.0 if bid is None else bid
+    high = 1.0 if ask is None else ask
+    if high - low <= MAX_SPREAD:
+        return (low + high) / 2
     return row["last_price"]
 
 

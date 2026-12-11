@@ -36,10 +36,27 @@ def test_price_is_the_midpoint_of_a_tight_book():
     assert movers.price(row("M1", DAY1, bid=0.40, ask=0.44, last=0.10)) == pytest.approx(0.42)
 
 
-def test_price_falls_back_to_last_trade_when_the_book_is_wide_or_one_sided():
+def test_price_falls_back_to_last_trade_when_the_book_is_wide_or_empty():
     assert movers.price(row("M1", DAY1, bid=0.01, ask=0.99, last=0.30)) == 0.30
-    assert movers.price(row("M1", DAY1, ask=0.05, last=0.02)) == 0.02
+    assert movers.price(row("M1", DAY1, last=0.30)) == 0.30
     assert movers.price(row("M1", DAY1)) is None
+
+
+def test_price_of_a_one_sided_book_is_limited_by_the_side_that_is_there():
+    # A real row from snapshots/2026/2026-12-05.csv ("Spread: Liberty
+    # (-17.5)", after the game): no bid, YES offered at 0.001, last trade
+    # 0.47. Nobody would pay 0.47 for what is on sale at 0.001.
+    assert movers.price(row("M1", DAY1, ask=0.001, last=0.47)) == pytest.approx(0.0005)
+    # The mirror image: a bid at 0.97 and nobody selling.
+    assert movers.price(row("M1", DAY1, bid=0.97, last=0.40)) == pytest.approx(0.985)
+
+
+def test_a_one_sided_book_far_from_the_edge_still_uses_the_last_trade():
+    # An ask at 0.43 with no bid only says "somewhere from 0 to 0.43": that
+    # is as wide as a wide two-sided book, so the last trade is used.
+    assert movers.price(row("M1", DAY1, ask=0.43, last=0.20)) == 0.20
+    assert movers.price(row("M1", DAY1, bid=0.60, last=0.70)) == 0.70
+    assert movers.price(row("M1", DAY1, ask=0.43)) is None
 
 
 def test_movers_matches_on_venue_and_id_and_sorts_by_size_of_move():
