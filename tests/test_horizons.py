@@ -65,7 +65,7 @@ def test_count_rows_keeps_the_venues_apart():
 
 
 def test_report_has_a_line_per_snapshot_and_a_total(tmp_path):
-    first, second = "2026-12-01T16:00:00+00:00", TS
+    first = "2026-12-01T16:00:00+00:00"
     snapshot.write_csv(
         [row("K1", "2026-12-05T16:00:00Z", ts=first), row("P1", "2026-12-01T10:00:00Z", "polymarket", ts=first)],
         tmp_path / "2026" / "2026-12-01.csv",
