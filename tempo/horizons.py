@@ -16,6 +16,22 @@ Things to know before trusting a number here:
 - close_time is the venue's own field (Kalshi close_time, Polymarket
   endDate): when trading is scheduled to stop. It is not when the outcome
   became known, and a venue can close a market early or move the date.
+- On Kalshi, close_time is the LATEST the market may stay open, not when the
+  event happens, and for a game that is days later. Measured on the 15
+  snapshots up to 2026-12-12: the 185 Kalshi game and match markets
+  (tickers like KXNBAGAME-26DEC12...) all have a close_time between 2.4 and
+  8.2 days after the date in their ticker: about 3 days for NBA, NFL,
+  college and soccer games, 7 to 8 days for tennis and test cricket. So a
+  game played tonight is counted under "1-7d" here, not "under 1d", and
+  "the price one day before close" asks about a day that comes after the
+  game. Polymarket's endDate for a game is on the day of the game instead
+  (which is why its rows do show up as "passed"). For Kalshi games, take
+  the date from the ticker, not from close_time, until the snapshot
+  records a better field.
+- The Kalshi "passed" column has stayed at 0 (0 of 3,000 rows so far,
+  against 506 of 3,000 on Polymarket), probably for the same reason: with
+  a close_time that late, a market is settled and off the open list before
+  the time arrives.
 - "passed" means the close_time was already behind the snapshot although the
   venue still listed the market as open — for example a game under way or a
   market waiting to be settled. Those prices are often 0.99 or 0.01 and say

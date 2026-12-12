@@ -26,6 +26,11 @@ Things to know before trusting a number here:
   (for example a game already under way or waiting to be settled). Its move
   may be the result coming in, not a forecast changing — keep that apart
   when thinking about calibration.
+  In practice only Polymarket rows get the mark. Kalshi sets a game's
+  close_time days after the game (see tempo/horizons.py for the numbers),
+  so a Kalshi game that finished between the two snapshots moves to 0.99
+  or 0.01 WITHOUT a *. No mark on a Kalshi row does not mean the event was
+  still undecided.
 - A book with one side empty is read as a bid of 0 or an ask of 1. YES on
   offer at 0.001 with no bid is a market priced at about zero (usually one
   that is already decided), whatever its last trade was: in the snapshots
