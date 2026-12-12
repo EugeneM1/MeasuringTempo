@@ -95,3 +95,19 @@ def test_repeated_id_is_rejected_and_named(tmp_path, monkeypatch):
     monkeypatch.setenv("KALSHI_KEY_PATH", "/keys/k.pem")
     with pytest.raises(ValueError, match=r"polymarket_tokens.*more than once.*'123'"):
         config_mod.load(wl)
+
+
+@pytest.mark.parametrize("bad", ["KXONE-1 ", " KXONE-1", "KXONE-1\n", "KXONE -1", "KXONE-1\t"])
+def test_id_with_a_stray_space_or_line_break_is_rejected_and_shown(tmp_path, monkeypatch, bad):
+    # Pasted ids pick up a trailing space or newline easily, and "KXONE-1 "
+    # is not a market either venue knows: without this check the mistake
+    # would show up later, as a market with nothing recorded.
+    wl = tmp_path / "watchlist.json"
+    wl.write_text(json.dumps({"kalshi_tickers": ["KXTWO-2", bad]}))
+    monkeypatch.setenv("KALSHI_KEY_ID", "kid")
+    monkeypatch.setenv("KALSHI_KEY_PATH", "/keys/k.pem")
+    with pytest.raises(ValueError) as excinfo:
+        config_mod.load(wl)
+    message = str(excinfo.value)
+    assert "kalshi_tickers" in message and repr(bad) in message
+    assert "KXTWO-2" not in message   # only the bad id is named
