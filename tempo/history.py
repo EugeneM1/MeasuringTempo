@@ -6,6 +6,7 @@ needs: what the market said on each day before it resolved.
 
     python -m tempo.history KXPRESNOMD-28-AOC       # by market_id (exact)
     python -m tempo.history "riemann hypothesis"    # or by words in the title
+    python -m tempo.history "fed hike january"      # the words can be in any order
     python -m tempo.history --dir DIR QUERY         # read another directory
 
 If the words match more than one market, the matches are listed with their
@@ -47,21 +48,34 @@ def load_all(snapshot_dir: str | Path) -> list[tuple[datetime, list[dict]]]:
 def find_markets(snapshots: list[tuple[datetime, list[dict]]], query: str) -> dict[tuple[str, str], dict]:
     """Markets matching the query, as {(venue, market_id): the latest row seen}.
 
-    A query equal to a market_id (ignoring upper/lower case) selects only that
-    market. Otherwise every market with the query text somewhere in its id,
-    event, title or outcome matches.
+    Three tries, and the first one that finds anything wins:
+
+    1. a query equal to a market_id (ignoring upper/lower case) selects only
+       that market;
+    2. the query text as typed, somewhere in one market's id, event, title
+       or outcome;
+    3. every word of the query somewhere in those four fields, in any order
+       and not necessarily next to each other. Titles are long and worded
+       differently on each venue ("Will the Federal Reserve Hike rates by
+       25bps at their January 2027 meeting?"), so "fed hike january" is how
+       a search is typed, and step 2 alone finds nothing for it.
     """
     wanted = query.casefold()
+    words = wanted.split()
     exact: dict[tuple[str, str], dict] = {}
-    partial: dict[tuple[str, str], dict] = {}
+    phrase: dict[tuple[str, str], dict] = {}
+    all_words: dict[tuple[str, str], dict] = {}
     for _, rows in snapshots:
         for row in rows:
             key = (row["venue"], row["market_id"])
+            fields = [row[field].casefold() for field in SEARCH_FIELDS]
             if row["market_id"].casefold() == wanted:
                 exact[key] = row
-            elif any(wanted in row[field].casefold() for field in SEARCH_FIELDS):
-                partial[key] = row
-    return exact or partial
+            elif any(wanted in field for field in fields):
+                phrase[key] = row
+            elif words and all(any(word in field for field in fields) for word in words):
+                all_words[key] = row
+    return exact or phrase or all_words
 
 
 def fmt(value: float | None) -> str:
