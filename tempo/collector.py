@@ -19,6 +19,7 @@ import argparse
 import asyncio
 import logging
 import signal
+import tempfile
 from collections.abc import Awaitable, Callable
 
 from . import config as config_mod
@@ -92,6 +93,25 @@ def check_kalshi_key(config: Config) -> None:
         ) from exc
 
 
+def check_raw_dir(config: Config) -> None:
+    """Stop at startup if the raw directory cannot be created or written to.
+
+    The Recorder only opens its file when the first message arrives. So a
+    raw directory we may not write to (a folder owned by another user, a
+    read-only mount, TEMPO_RAW_DIR pointing at a file) shows up inside a
+    session, as an error a reconnect loop would retry forever although no
+    retry can fix it, and every message that arrives meanwhile is lost.
+    Creating the directory and one throwaway file here is the same thing
+    the Recorder will do later.
+    """
+    try:
+        config.raw_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=config.raw_dir):
+            pass   # created and deleted again; nothing is left behind
+    except OSError as exc:
+        raise SystemExit(f"cannot write raw data to {config.raw_dir} (TEMPO_RAW_DIR): {exc}") from exc
+
+
 def stop_on_sigterm() -> None:
     """Make SIGTERM end the collector the way Ctrl-C does: cancel, then tidy up.
 
@@ -131,6 +151,7 @@ async def run(once: bool) -> None:
         log.warning("%s: nothing in the watchlist for this venue, stream not started", name)
     if "kalshi_ws" not in skipped:
         check_kalshi_key(config)
+    check_raw_dir(config)
     streams = {
         name: (fn, Recorder(name, config.raw_dir))
         for name, fn in STREAMS.items()
