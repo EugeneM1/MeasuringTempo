@@ -22,6 +22,7 @@ to a cross-venue setting.
 | --- | --- |
 | 01_explore.py – 04_tape.py | Phase 0: standalone, fail-loud exploration scripts (REST, WebSockets, the two-venue live tape) |
 | tempo/ | Phase 1: the always-on collector package (python -m tempo.collector) |
+| tempo/check_raw.py | line counts and silences in the collector's raw files (python -m tempo.check_raw) |
 | schema.sql | Postgres tables the raw JSONL loads into |
 | watchlist.json | which markets the collector records |
 | tempo/snapshot.py | daily one-row-per-market snapshot of the top markets by 24h volume on each venue (python -m tempo.snapshot) |
@@ -58,6 +59,12 @@ Fill in watchlist.json first: the collector only records the Kalshi tickers
 and Polymarket tokens listed there. Every message lands in
 data/raw/<stream>_<YYYY-MM-DD>.jsonl (UTC date), exactly as received plus a
 recv_ts field. Set TEMPO_RAW_DIR in .env to write somewhere else.
+
+To see what a run recorded, run python -m tempo.check_raw. It prints how
+many messages each raw file holds, the first and last time in it, and the
+longest stretches in which a stream recorded nothing (60 seconds or more by
+default; --gap changes that). A stretch like that is either a dropped
+connection or simply a quiet market, so read it next to the collector's log.
 
 ## Running with Docker
 
