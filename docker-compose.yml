@@ -7,6 +7,11 @@ services:
     environment:
       # Key file is mounted below; this overrides the laptop path in .env.
       KALSHI_KEY_PATH: /keys/kalshi.pem
+      # Same idea for the raw data: a TEMPO_RAW_DIR in .env is a path on the
+      # laptop. Inside the container that path is not a mounted folder, so
+      # the JSONL would be written into the container itself and deleted
+      # with it at the next "up --build". Always write into the ./data mount.
+      TEMPO_RAW_DIR: /app/data/raw
     volumes:
       - ./data:/app/data                      # raw JSONL survives the container
       - ${KALSHI_KEY_DIR:-~/.kalshi}:/keys:ro # private key, read-only

@@ -78,7 +78,9 @@ What it expects, and what to know before relying on it:
   in another folder, set KALSHI_KEY_DIR=/that/folder in .env. The folder is
   mounted read-only.
 - Raw JSONL lands in ./data/raw on the host, the same place as a run
-  without Docker, so it survives the container being rebuilt.
+  without Docker, so it survives the container being rebuilt. TEMPO_RAW_DIR
+  from .env is ignored inside the container for the same reason as the key
+  path: it names a folder on your machine, not one the container can see.
 - watchlist.json is copied into the image when it is built. After editing
   it, run docker compose up -d --build again, or the container keeps
   recording the old list.
