@@ -41,6 +41,7 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
 cp .env.example .env   # then fill in KALSHI_KEY_ID / KALSHI_KEY_PATH
 pytest
+ruff check .           # optional: misspelled names, unused imports (CI runs it too)
 ```
 
 Market data on both venues is public; Kalshi's WebSocket additionally needs

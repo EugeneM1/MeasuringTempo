@@ -2,6 +2,9 @@ name: Tests
 
 # Runs the offline pytest suite on every pull request and on pushes to main,
 # so a broken change is caught before it is merged. No network, no API keys.
+# A second job runs ruff over every file (settings in ruff.toml): the tests
+# only notice a misspelled name on a line they actually run, ruff reads all
+# of them.
 
 on:
   pull_request:
@@ -37,3 +40,23 @@ jobs:
 
       - name: Run tests
         run: pytest -q
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    name: lint (ruff)
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      # ruff's version is pinned in requirements-dev.txt, so a new ruff
+      # release with new checks cannot turn this red on its own.
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Look for undefined names, unused imports and syntax errors
+        run: ruff check .
