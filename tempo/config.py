@@ -56,6 +56,26 @@ def _require_env(name: str) -> str:
     return value
 
 
+def _env_path(name: str, default: str = "") -> str:
+    """A path from the environment: empty means "not set", and ~ means home.
+
+    Two things a shell does for you that a .env file does not. In a shell,
+    KALSHI_KEY_PATH=~/.kalshi/key.pem arrives with ~ already replaced by your
+    home folder; read from .env it arrives as the literal text "~/.kalshi/...",
+    and opening that looks for a folder really called "~" in the current
+    directory. For TEMPO_RAW_DIR that is worse than an error: the folder "~"
+    gets created and the raw data is written into it.
+
+    And a line left as "TEMPO_RAW_DIR=" sets the variable to an empty string
+    rather than leaving it unset. Path("") is the current directory, so the
+    raw files would land in the repo root instead of data/raw.
+    """
+    value = os.environ.get(name, "").strip()
+    if not value:
+        return default
+    return os.path.expanduser(value)
+
+
 def load(watchlist_path: str | Path = "watchlist.json") -> Config:
     load_dotenv()
     try:
@@ -81,10 +101,12 @@ def load(watchlist_path: str | Path = "watchlist.json") -> Config:
     # demand a key the run will never use (the collector does not start the
     # Kalshi stream in that case). The two fields are then empty strings.
     need_key = bool(kalshi_tickers)
+    if need_key:
+        _require_env("KALSHI_KEY_PATH")   # only checks it is set; read below
     return Config(
         kalshi_tickers=kalshi_tickers,
         polymarket_tokens=_id_list(watchlist, "polymarket_tokens", watchlist_path),
         kalshi_key_id=_require_env("KALSHI_KEY_ID") if need_key else os.environ.get("KALSHI_KEY_ID", ""),
-        kalshi_key_path=_require_env("KALSHI_KEY_PATH") if need_key else os.environ.get("KALSHI_KEY_PATH", ""),
-        raw_dir=Path(os.environ.get("TEMPO_RAW_DIR", "data/raw")),
+        kalshi_key_path=_env_path("KALSHI_KEY_PATH"),
+        raw_dir=Path(_env_path("TEMPO_RAW_DIR", "data/raw")),
     )
