@@ -40,6 +40,18 @@ def _id_list(watchlist: dict, key: str, watchlist_path: str | Path) -> list[str]
     value = watchlist.get(key, [])
     if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
         raise ValueError(f"{key} in {watchlist_path} must be a list of non-empty strings, got {value!r}")
+    spaced = [v for v in value if any(ch.isspace() for ch in v)]
+    if spaced:
+        # A space, tab or line break that came along when the id was pasted.
+        # No ticker or token id contains one, so the venue would not know
+        # the market, and at best the collector logs a venue error while it
+        # records nothing for it. Stopping here costs a second; finding out
+        # from an empty file costs the game. repr() makes the stray
+        # character visible.
+        raise ValueError(
+            f"{key} in {watchlist_path} has an id with a space or line break in it: "
+            f"{', '.join(repr(v) for v in spaced)}"
+        )
     repeated = sorted({v for v in value if value.count(v) > 1})
     if repeated:
         # Almost always a copy-paste slip; subscribing to one market twice is
