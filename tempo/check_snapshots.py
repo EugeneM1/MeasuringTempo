@@ -23,7 +23,9 @@ What counts as a problem:
 - a file whose name does not start with the UTC date of its snapshot_ts;
 - more than MAX_GAP_HOURS between one snapshot and the next. The gap is
   measured between run times, not calendar dates, because GitHub starts
-  scheduled jobs late and the run time drifts by hours from day to day;
+  scheduled jobs late and the run time drifts by hours from day to day.
+  A gap that ended more than GAP_ALERT_DAYS ago is still listed but no
+  longer counts as a problem (see old_gaps for why);
 - a newest snapshot that is itself more than MAX_GAP_HOURS old: the files
   that exist can all be fine while the daily job has quietly stopped.
 
@@ -44,6 +46,7 @@ VENUES = ("kalshi", "polymarket")
 PRICE_COLUMNS = ("yes_bid", "yes_ask", "last_price")
 NUMBER_COLUMNS = PRICE_COLUMNS + ("volume_24h", "volume_total")
 MAX_GAP_HOURS = 36   # the job is daily; allow half a day of scheduling delay
+GAP_ALERT_DAYS = 3   # how long a gap in the history keeps counting as a problem
 
 
 def number(row: dict, column: str, problems: list[str]) -> float | None:
@@ -118,17 +121,43 @@ def check_file(path: Path) -> tuple[datetime | None, str, list[str]]:
     return taken, f"taken {taken:%Y-%m-%d %H:%M} UTC, {counts}", problems
 
 
-def check_gaps(taken: list[tuple[datetime, Path]]) -> list[str]:
-    """Problems between files: consecutive snapshots too far apart."""
-    problems = []
+def find_gaps(taken: list[tuple[datetime, Path]]) -> list[tuple[datetime, str]]:
+    """Consecutive snapshots too far apart, as (when the gap ended, one-line description)."""
+    gaps = []
     ordered = sorted(taken)
     for (earlier, earlier_path), (later, later_path) in zip(ordered, ordered[1:]):
         hours = (later - earlier).total_seconds() / 3600
         if hours > MAX_GAP_HOURS:
-            problems.append(
-                f"{hours:.0f} hours with no snapshot between {earlier_path.name} and {later_path.name}"
+            gaps.append(
+                (later, f"{hours:.0f} hours with no snapshot between {earlier_path.name} and {later_path.name}")
             )
-    return problems
+    return gaps
+
+
+def check_gaps(taken: list[tuple[datetime, Path]]) -> list[str]:
+    """Problems between files: consecutive snapshots too far apart."""
+    return [description for _, description in find_gaps(taken)]
+
+
+def old_gaps(taken: list[tuple[datetime, Path]], now: datetime) -> list[str]:
+    """The gaps that ended more than GAP_ALERT_DAYS before now.
+
+    Every other problem this module reports can be repaired, and the report
+    goes back to "no problems" once it is. A missed day cannot: the prices
+    were never recorded, so the gap is in the history for good. If it kept
+    counting as a problem, the check would exit non-zero on every run from
+    the first missed day on, the Actions run would be red every day, and a
+    NEW problem would have nothing left to change. So a gap counts for
+    GAP_ALERT_DAYS after the snapshot that ended it (long enough to be seen
+    and for the cause to be looked into), and after that it is only listed.
+    """
+    old = []
+    for ended, description in find_gaps(taken):
+        if ended.tzinfo is None:
+            ended = ended.replace(tzinfo=timezone.utc)   # snapshot.py always writes UTC
+        if (now - ended).total_seconds() > GAP_ALERT_DAYS * 24 * 3600:
+            old.append(description)
+    return old
 
 
 def check_age(taken: list[tuple[datetime, Path]], now: datetime) -> list[str]:
@@ -156,7 +185,8 @@ def report(snapshot_dir: str | Path, now: datetime | None = None) -> tuple[str, 
     """The full text report for a directory, and how many problems it lists.
 
     now is the time to measure the newest snapshot's age against; without it
-    the age is not checked (the files are only compared with each other).
+    the age is not checked (the files are only compared with each other) and
+    every gap counts as a problem however long ago it was.
     """
     paths = sorted(Path(snapshot_dir).glob("*/*.csv"))
     if not paths:
@@ -168,7 +198,8 @@ def report(snapshot_dir: str | Path, now: datetime | None = None) -> tuple[str, 
         problems.extend(f"{path}: {problem}" for problem in found)
         if when is not None:
             taken.append((when, path))
-    problems.extend(check_gaps(taken))
+    known = old_gaps(taken, now) if now is not None else []
+    problems.extend(gap for gap in check_gaps(taken) if gap not in known)
     if now is not None:
         problems.extend(check_age(taken, now))
     lines.append("")
@@ -177,6 +208,13 @@ def report(snapshot_dir: str | Path, now: datetime | None = None) -> tuple[str, 
         lines.extend(f"  {problem}" for problem in problems)
     else:
         lines.append(f"{len(paths)} file(s), no problems found")
+    if known:
+        lines.append("")
+        lines.append(
+            f"{len(known)} older gap(s) in the history, ended more than {GAP_ALERT_DAYS} days ago "
+            f"(cannot be filled in, not counted as a problem):"
+        )
+        lines.extend(f"  {gap}" for gap in known)
     return "\n".join(lines), len(problems)
 
 
