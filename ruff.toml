@@ -1,0 +1,20 @@
+# Settings for ruff, the linter that CI runs before the tests
+# (.github/workflows/tests.yml). Run it yourself with:  ruff check .
+#
+# Only two groups of checks are switched on, the ones that find real
+# mistakes without having opinions about style:
+#
+#   F   pyflakes: a name that is used but never defined (a typo that would
+#       otherwise only crash when that line finally runs), an import or a
+#       variable that is never used, a function defined twice, ...
+#   E9  a file that is not valid Python at all.
+#
+# Nothing here reformats code or complains about line length or quotes.
+
+# The oldest Python the project supports (see README). Without this ruff
+# assumes an older one and reports 3.11 built-ins such as ExceptionGroup
+# as undefined.
+target-version = "py311"
+
+[lint]
+select = ["F", "E9"]
