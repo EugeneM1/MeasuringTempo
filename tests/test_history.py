@@ -52,6 +52,37 @@ def test_words_search_titles_on_both_venues(three_days):
     assert sorted(found) == [("kalshi", "KXRAIN-1"), ("polymarket", "0xabc")]
 
 
+def test_words_may_be_in_any_order_and_apart(three_days):
+    # "rain seattle" is not a piece of the title "Rain in Seattle?", and
+    # "seattle rain" is the wrong way round, but both name that market.
+    snapshots = history.load_all(three_days)
+    assert list(history.find_markets(snapshots, "rain seattle")) == [("polymarket", "0xabc")]
+    assert list(history.find_markets(snapshots, "Seattle RAIN")) == [("polymarket", "0xabc")]
+
+
+def test_words_may_come_from_different_columns(three_days):
+    # "kxrain" is in the market_id, "will" only in the title.
+    found = history.find_markets(history.load_all(three_days), "will kxrain")
+    assert list(found) == [("kalshi", "KXRAIN-1")]
+
+
+def test_every_word_has_to_be_there(three_days):
+    assert history.find_markets(history.load_all(three_days), "rain tacoma") == {}
+
+
+def test_the_text_as_typed_wins_over_scattered_words(tmp_path):
+    # Both titles hold the words "it" and "rain"; only one holds "it rain".
+    # Without this order a query that used to name one market would start
+    # listing every market that happens to share its words.
+    snapshot.write_csv(
+        [row("A-1", DAY1, title="Will it rain?"), row("B-1", DAY1, title="Rain: will it stop?")],
+        tmp_path / "2026" / "2026-11-27.csv",
+    )
+    snapshots = history.load_all(tmp_path)
+    assert list(history.find_markets(snapshots, "it rain")) == [("kalshi", "A-1")]
+    assert sorted(history.find_markets(snapshots, "rain it")) == [("kalshi", "A-1"), ("kalshi", "B-1")]
+
+
 def test_history_shows_every_day_including_the_one_the_market_missed(three_days, capsys):
     history.main(["--dir", str(three_days), "KXRAIN-1"])  # no SystemExit
     lines = capsys.readouterr().out.splitlines()
