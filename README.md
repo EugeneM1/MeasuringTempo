@@ -28,6 +28,7 @@ to a cross-venue setting.
 | tempo/movers.py | biggest price moves between two daily snapshots (python -m tempo.movers) |
 | tempo/history.py | one market's price across every daily snapshot (python -m tempo.history QUERY) |
 | tempo/horizons.py | how long the markets in each snapshot had left until they close (python -m tempo.horizons) |
+| tempo/spreads.py | how wide the bid/ask spreads were in each snapshot (python -m tempo.spreads) |
 | snapshots/ | the daily snapshot CSVs, committed automatically by .github/workflows/daily-snapshot.yml |
 | tests/ | pytest suite for everything testable offline |
 
@@ -124,6 +125,12 @@ To see how far from closing the recorded markets are, run python -m
 tempo.horizons. It counts, per snapshot and venue, the rows that had under a
 day, 1-7 days, 7-30 days, and so on left until their close_time, which shows
 which "price N days before close" questions the history can answer so far.
+
+To see what trading the recorded markets would cost, run python -m
+tempo.spreads. It prints, per snapshot and venue, how many rows had a quote
+on both sides and how wide the gap between bid and ask was (median, 90th
+percentile, share at one cent or less). That is the first of the costs in
+research question 4; fees and order size are not in the snapshots.
 
 ## Status
 
