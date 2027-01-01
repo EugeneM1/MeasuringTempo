@@ -110,7 +110,10 @@ event resolved.
 
 To check that the files collected so far are intact (no missed day, no
 damaged rows), run python -m tempo.check_snapshots. It only reads snapshots/
-and exits non-zero if it finds a problem. The same check runs on GitHub
+and exits non-zero if it finds a problem. A missed day counts as a problem
+for three days after the next snapshot; after that it is still listed, but
+the check passes again (the day cannot be fetched any more, and a check that
+fails forever would hide the next problem). The same check runs on GitHub
 after every daily snapshot job (.github/workflows/snapshot-health.yml), so
 a problem shows up as a failed run in the Actions tab.
 
